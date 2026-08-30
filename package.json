@@ -1,0 +1,65 @@
+{
+  "name": "vite-lens",
+  "version": "0.1.0",
+  "description": "A portable dev inspector for React+Vite projects. Hover-highlight, keyboard navigation, element path recording — localhost only, zero project code changes.",
+  "keywords": [
+    "vite",
+    "vite-plugin",
+    "devtools",
+    "inspector",
+    "react",
+    "debug",
+    "element-inspector"
+  ],
+  "license": "MIT",
+  "author": "mdsohail99 <https://github.com/mdsohail99>",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mdsohail99/vite-lens.git"
+  },
+  "bugs": {
+    "url": "https://github.com/mdsohail99/vite-lens/issues"
+  },
+  "homepage": "https://github.com/mdsohail99/vite-lens#readme",
+  "type": "module",
+  "main": "./dist/plugin.cjs",
+  "module": "./dist/plugin.js",
+  "types": "./dist/plugin.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/plugin.d.ts",
+      "import": "./dist/plugin.js",
+      "require": "./dist/plugin.cjs"
+    }
+  },
+  "bin": {
+    "vite-lens": "./dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "extension"
+  ],
+  "scripts": {
+    "build": "npm run build:inspector && npm run build:plugin && npm run build:types && npm run build:extension",
+    "build:inspector": "vite build --config vite.config.inspector.ts",
+    "build:plugin": "vite build --config vite.config.plugin.ts",
+    "build:types": "tsc --declaration --emitDeclarationOnly --outDir dist",
+    "build:extension": "node -e \"const fs=require('fs'); fs.copyFileSync('dist/inspector.iife.js','extension/inspector.iife.js');\"",
+    "dev": "vite build --config vite.config.inspector.ts --watch",
+    "test:ide": "node scripts/test-ide-open.cjs",
+    "prepublishOnly": "npm run build"
+  },
+  "peerDependencies": {
+    "vite": ">=5"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^4.0.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "typescript": "^5.0.0",
+    "vite": "^6.0.0"
+  }
+}
