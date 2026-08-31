@@ -46,7 +46,7 @@
     }
   },
   "bin": {
-    "vite-lens": "./dist/cli.js"
+    "vite-lens": "dist/cli.js"
   },
   "files": [
     "dist",
