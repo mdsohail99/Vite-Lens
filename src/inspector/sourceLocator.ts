@@ -490,7 +490,7 @@ export function getIDEProtocolUrl(
 
   switch (ide) {
     case 'antigravity':
-      return `antigravity-ide://file/${cleanPath}`;
+      return `antigravity-ide://file/${cleanPath}:${line}:${col}`;
     case 'cursor':
       return `cursor://file/${cleanPath}:${line}:${col}`;
     case 'windsurf':
@@ -529,20 +529,22 @@ export function getIDEProtocolUrl(
  */
 function triggerProtocol(url: string) {
   try {
-    window.open(url, '_self');
+    const a = document.createElement('a');
+    a.href = url;
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => a.remove(), 300);
   } catch {
     try {
-      const a = document.createElement('a');
-      a.href = url;
-      a.style.display = 'none';
-      document.body.appendChild(a);
-      a.click();
-      setTimeout(() => a.remove(), 500);
+      window.open(url, '_self');
     } catch {
       window.location.href = url;
     }
   }
 }
+
+declare const __VITE_LENS_PROJECT_ROOT__: string | undefined;
 
 /**
  * Resolves the user-configured project root from storage with multi-layer fallback.
@@ -556,6 +558,12 @@ export function getEffectiveProjectRoot(): string | null {
   try {
     const session = sessionStorage.getItem('vite_lens_project_root');
     if (session && session.trim()) return session.trim();
+  } catch {}
+
+  try {
+    if (typeof __VITE_LENS_PROJECT_ROOT__ !== 'undefined' && __VITE_LENS_PROJECT_ROOT__) {
+      return __VITE_LENS_PROJECT_ROOT__;
+    }
   } catch {}
 
   if (typeof window !== 'undefined' && (window as any).__VITE_LENS_PROJECT_ROOT__) {
@@ -612,6 +620,24 @@ export function openInEditor(
     };
   }
 
+  // If file is relative and projectRoot is known:
+  if (file) {
+    const projectRoot = getEffectiveProjectRoot() || getDetectedProjectRoot();
+    if (projectRoot) {
+      const cleanRoot = normalizeSourcePath(projectRoot).replace(/\/+$/, '');
+      const cleanRel = file.replace(/^\/+/, '');
+      const combinedPath = `${cleanRoot}/${cleanRel}`;
+      const directProtocolUrl = getIDEProtocolUrl(combinedPath, line, col, preferredIDE);
+      triggerProtocol(directProtocolUrl);
+
+      const short = cleanRel.split(/[\\/]/).pop() || cleanRel;
+      return {
+        success: true,
+        message: `Opening ${short}:${line} in ${ideName}...`,
+      };
+    }
+  }
+
   // 2. In-Browser SourceMap / Resource Resolution: Look up component in indexed source maps & loaded scripts
   const targetLookup = component || file || '';
   const resolvedDiskPath = targetLookup ? lookupComponentDiskPath(targetLookup) : null;
@@ -626,7 +652,7 @@ export function openInEditor(
         message: `Opening ${short}:${line} in ${ideName}...`,
       };
     } else {
-      // Relative path found in sourcemaps or module graph (e.g. clients/phone/src/components/SecondarySidebar.tsx or src/components/SidebarTree.tsx)
+      // Relative path found in sourcemaps or module graph (e.g. apps/web/src/components/Sidebar.tsx or src/components/Header.tsx)
       const projectRoot = getEffectiveProjectRoot() || getDetectedProjectRoot();
       const cleanRel = resolvedDiskPath.replace(/^\/+/, '');
       const short = cleanRel.split(/[\\/]/).pop() || cleanRel;
@@ -640,10 +666,15 @@ export function openInEditor(
       // Copy component name to clipboard for immediate Ctrl+P quick open
       navigator.clipboard.writeText(cleanComp).catch(() => {});
 
-      // If the path has directory structure (e.g. contains '/'), launch protocol directly
-      if (projectRoot && cleanRel.includes('/')) {
+      // If project root is available, build absolute path and launch protocol
+      if (projectRoot) {
         const cleanRoot = normalizeSourcePath(projectRoot).replace(/\/+$/, '');
-        const combinedPath = `${cleanRoot}/${cleanRel}`;
+        let combinedPath: string;
+        if (cleanRel.includes('/')) {
+          combinedPath = `${cleanRoot}/${cleanRel}`;
+        } else {
+          combinedPath = `${cleanRoot}/src/components/${cleanRel}`;
+        }
         const directProtocolUrl = getIDEProtocolUrl(combinedPath, line, col, preferredIDE);
         triggerProtocol(directProtocolUrl);
 
@@ -660,31 +691,30 @@ export function openInEditor(
     }
   }
 
-  // 3. If we have a component name or inferred stem:
+  // 3. If we have a verified component name (not an inferred CSS class):
   const compName = (component || file || '').replace(/^[<>/]+|[<>/]+$/g, '').replace(/\.[a-zA-Z0-9]+$/, '');
-  if (compName) {
-    // Notify backend if running with Vite plugin
-    fetch(
-      `/__vite_lens__/open-in-editor?file=${encodeURIComponent(`${compName}.tsx`)}&line=${line}&col=${col}&component=${encodeURIComponent(compName)}&ide=${preferredIDE}`
-    ).catch(() => {});
-
-    navigator.clipboard.writeText(compName).catch(() => {});
-
-    return {
-      success: true,
-      message: `Copied "${compName}" (Press Ctrl+P in ${ideName})`,
-    };
+  if (compName && !source.inferred) {
+    const diskPath = lookupComponentDiskPath(compName);
+    if (diskPath) {
+      const directProtocolUrl = getIDEProtocolUrl(diskPath, line, col, preferredIDE);
+      triggerProtocol(directProtocolUrl);
+      const short = diskPath.split(/[\\/]/).pop() || diskPath;
+      return {
+        success: true,
+        message: `Opening ${short}:${line} in ${ideName}...`,
+      };
+    }
   }
 
-  // 4. Inferred from CSS class or ID — DO NOT try to open a fake .tsx file!
+  // 4. Inferred from CSS class or tag name (e.g. tree-session, flex, btn) — DO NOT open fake .tsx!
   // Instead, copy selector to clipboard so user can search with Ctrl+Shift+F in IDE.
   const targetToCopy = component
     ? component.replace(/^[<>/]+|[<>/]+$/g, '')
     : file || 'element';
-  navigator.clipboard.writeText(targetToCopy);
+  navigator.clipboard.writeText(targetToCopy).catch(() => {});
 
   return {
-    success: false,
+    success: true,
     message: `Copied "${targetToCopy}" (Press Ctrl+Shift+F in ${ideName})`,
   };
 }

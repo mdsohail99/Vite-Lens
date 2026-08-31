@@ -1,4 +1,4 @@
-﻿<div align="center">
+<div align="center">
   <img src="assets/logo.png" alt="ViteLens Logo" width="88" height="88" />
   <h1>ViteLens</h1>
   <p><strong>Modern In-Browser Component Inspector, UI Flow Recorder &amp; Editor Navigator for Vite Projects</strong></p>
@@ -26,23 +26,25 @@
 
 ---
 
-## Project Overview
+## Overview
 
-**ViteLens** is a developer companion tool designed to eliminate context-switching during frontend development. It bridges the gap between your rendered browser DOM and your local code editor.
+**ViteLens** connects your browser DOM directly to your local code editor. It eliminates frontend context-switching by allowing you to inspect rendered UI elements in real time, jump directly into source files with 1 click, record user journeys into test scripts, and capture rich context for AI coding assistants.
 
-When inspecting complex component trees or testing user workflows, developers often spend unnecessary time searching through nested folder structures (`src/components/...`) to locate the file rendering a specific button or container.
+### Key Capabilities
 
-With ViteLens:
-1. **Hover & Inspect**: Hover over any UI element to view real-time component names, DOM hierarchies, and file locations.
-2. **Instant Navigation**: Press `Alt + Click` to jump directly to the exact file and line number inside your editor (**Antigravity IDE**, **Cursor**, **VS Code**, **Windsurf**, or **WebStorm**).
-3. **Flow Recording**: Record user journeys across your application and export ready-to-run **Playwright** and **Cypress** test scripts, or generate structured Markdown context tables for AI coding assistants.
-4. **Zero Production Risk**: Built with fail-closed development guards (`apply: 'serve'`), ensuring ViteLens is physically stripped from production builds.
+1. **1-Click Editor Jumps (`Alt + Click`)**: Click any element on your page to open its exact source file and line in **Antigravity IDE**, **Cursor**, **VS Code**, **Windsurf**, **WebStorm**, **IntelliJ IDEA**, **Zed**, or **Sublime Text**.
+2. **Inspect Boxes Toggle (`Alt + X`)**: Toggle hover selection boxes on or off instantly. Pause highlighting whenever you want a clean browsing experience while keeping the recorder and drawer available.
+3. **UI Flow Recording**: Record user interactions (clicks, keyboard navigation, inputs) and export ready-to-run **Playwright** TypeScript tests, **Cypress** test specs, structured **JSON**, or **AI Prompt Markdown**.
+4. **Multi-Element Selection (`Ctrl + Click` / `Cmd + Click`)**: Select multiple components across the page to copy their full disk paths or export batch metadata for AI refactoring prompts.
+5. **3-Way Theme Switcher**: Choose Auto (System / Webpage adaptive), Light, or Dark mode directly from the DevTools drawer.
+6. **Zero-Config Workspace Root**: Automatically embeds and detects your local project directory at compile time, with manual override support and live connection indicators (`● Connected`).
 
 ---
 
 ## Features
 
 - **Visual Component Inspection**: Real-time bounding overlays, element breadcrumbs, and component source resolution.
+- **Inspect Boxes Toggle**: Quickly pause/resume hover outlines with `Alt + X` for clean browsing.
 - **Editor Navigation**: Jump directly to source code in your configured editor with 1-indexed line and column precision.
 - **UI Journey Flow Recorder**: Record user interactions (clicks, inputs, navigations) and export runnable test suites.
 - **AI Prompt Context Extractor**: Select multiple elements (`Ctrl + Click`) to generate Markdown tables tailored for AI coding assistants.
@@ -105,73 +107,140 @@ flowchart TD
 
 ---
 
-## Quick Start
+## Quick Start (Interactive TUI)
 
-Choose the integration method that fits your workflow:
+The fastest way to install, configure, and manage ViteLens in any project is through the zero-dependency interactive Terminal User Interface:
 
-### Option 1: Vite Plugin (Recommended)
-
-#### 1. Install ViteLens:
 ```bash
-npm install -D vite-lens
-# or
-pnpm add -D vite-lens
-# or
-yarn add -D vite-lens
+npx vite-lens
 ```
 
-#### 2. Add to `vite.config.ts`:
-```ts
-import { defineConfig } from 'vite';
-import react from '@vitejs/plugin-react';
-import { viteLens } from 'vite-lens';
-
-export default defineConfig({
-  plugins: [
-    react(),
-    viteLens({
-      editor: 'auto', // 'antigravity' | 'cursor' | 'vscode' | 'windsurf' | 'webstorm' | 'auto'
-    }),
-  ],
-});
+```text
+┌────────────────────────────────────────────────────────────────────────┐
+│                        ViteLens Management Console                     │
+│               Component Inspector & UI Flow Recorder v0.2.0            │
+├────────────────────────────────────────────────────────────────────────┤
+│                                                                        │
+│  ? Select an action:                                                   │
+│                                                                        │
+│  ❯ [1] ⚡ 1-Click Auto-Detect & Setup   (Recommended)                  │
+│    [2] 🔌 Enable Vite Plugin           Configure vite.config.ts        │
+│    [3] 🧩 Inject Client Runtime         Insert import into entry file   │
+│    [4] 📦 Install Package (npm)        Run npm install -D vite-lens    │
+│    [5] 🌐 Browser Extension Guide      Load unpacked extension         │
+│    [6] 🚀 Run In-Memory Dev Server     Start vite with live overlay    │
+│    [7] 🛠️  Set Default Editor           Set Cursor, VS Code, etc.       │
+│    [8] 📊 Integration Status Report    Inspect active configuration    │
+│    [9] 🧹 Clean Uninstall & Rollback    Remove all imports & hooks      │
+│    [0] 🚪 Exit                                                         │
+│                                                                        │
+└────────────────────────────────────────────────────────────────────────┘
 ```
 
 ---
 
-### Option 2: Zero-Config CLI (`npx vite-lens`)
+## Integration Options
 
-Manage ViteLens directly from your command line without manually editing configuration files:
+ViteLens supports three integration options to match your project architecture:
+
+### Option 1: Interactive TUI and 1-Command CLI
+
+Automate configuration with zero manual file editing, or install as a standard dev dependency.
+
+#### 1-Command CLI Automation
+
+Automatically scan and patch your `vite.config.ts` (including nested monorepo packages):
 
 ```bash
-# 1. Enable vite-lens inside your vite.config.ts
+# Launch interactive TUI console
+npx vite-lens
+
+# Or enable directly via CLI flag
 npx vite-lens enable
 
-# 2. Check active integration status
+# Check active integration health
 npx vite-lens status
-
-# 3. Remove vite-lens when done
-npx vite-lens disable
-
-# 4. Run dev server with in-memory injection (0 files modified on disk)
-npx vite-lens dev
 ```
+
+#### Manual Plugin Installation
+
+If you prefer explicit configuration in your project:
+
+1. Install the package:
+   ```bash
+   npm install -D vite-lens
+   # or
+   pnpm add -D vite-lens
+   # or
+   yarn add -D vite-lens
+   ```
+
+2. Add `viteLens()` to your `vite.config.ts`:
+   ```ts
+   import { defineConfig } from 'vite';
+   import react from '@vitejs/plugin-react';
+   import { viteLens } from 'vite-lens';
+
+   export default defineConfig({
+     plugins: [
+       react(),
+       viteLens({
+         editor: 'auto', // 'antigravity' | 'cursor' | 'vscode' | 'windsurf' | 'webstorm' | 'auto'
+       }),
+     ],
+   });
+   ```
 
 ---
 
-### Option 3: Browser Extension (Zero Code Changes)
+### Option 2: Direct Client Runtime Import
 
-Inspect any localhost application without adding npm dependencies:
+For applications built on Next.js, Electron, Remix, Astro, custom Node/Express dev servers, or pre-bundled single-page applications where the standard Vite plugin pipeline is not used, ViteLens provides a client runtime package.
 
-1. Clone or download this repository:
+#### Automated Entry Injection
+
+Run the CLI command to automatically detect and inject the runtime import into your application entry file (`main.tsx`, `index.tsx`, `App.tsx`, or `app/layout.tsx`):
+
+```bash
+npx vite-lens inject
+# Or specify a custom entry file path:
+npx vite-lens inject src/main.tsx
+```
+
+#### Manual Runtime Import
+
+Add the runtime import at the top of your application's entry point:
+
+```tsx
+// src/main.tsx (or app/layout.tsx, src/index.tsx, src/App.tsx)
+import 'vite-lens/runtime';
+import React from 'react';
+import ReactDOM from 'react-dom/client';
+import App from './App';
+
+ReactDOM.createRoot(document.getElementById('root')!).render(<App />);
+```
+
+> [!NOTE]
+> The client runtime auto-mounts the ViteLens floating inspector and DevTools drawer directly into the DOM on localhost, providing full editor navigation and UI flow recording capabilities across any framework or bundler.
+
+---
+
+### Option 3: Standalone Browser Extension
+
+Inspect and record flows on any local web application with zero npm dependencies and zero codebase changes.
+
+1. Clone or download the repository:
    ```bash
    git clone https://github.com/mdsohail99/vite-lens.git
    ```
-2. Open your browser extension manager:
-   - **Chrome**: `chrome://extensions`
-   - **Edge**: `edge://extensions`
-3. Toggle on **Developer mode** in the top-right corner.
-4. Click **Load unpacked** and select the `extension` folder.
-5. Navigate to your local web app (`http://localhost:*`) — ViteLens is active.
+2. Open the extension manager in your Chromium-based browser:
+   - **Google Chrome**: Navigate to `chrome://extensions`
+   - **Microsoft Edge**: Navigate to `edge://extensions`
+   - **Brave / Arc / Opera**: Open browser extension management
+3. Enable **Developer mode** using the toggle in the upper-right corner.
+4. Click **Load unpacked** and select the `extension` directory inside the repository.
+5. Open your local application at `http://localhost:*` — ViteLens activates automatically.
 
 ---
 
@@ -198,20 +267,21 @@ ViteLens supports automatic detection and direct execution across all major deve
 
 | Shortcut | Action | Description |
 |---|---|---|
-| **`Alt + Click`** | **Open in Editor** | Opens the authoring source file at the selected element and line |
-| **`Ctrl + Click`** / **`Cmd + Click`** | **Multi-Select** | Selects multiple elements for batch export and AI context tables |
-| **`Shift + ↑ / ↓ / ← / →`** | **2D Spatial Nav** | Navigates visually between layout elements across columns and rows |
-| **`Shift + Tab`** | **Reading Order** | Steps forward through the natural visual reading flow |
-| **`Escape`** | **Clear** | Clears active highlights and multi-element selections |
-| **Click Floating Button** | **Open Drawer** | Opens the ViteLens drawer for flow recording and settings |
+| **`Alt + Click`** | **Open in Editor** | Jump directly to the component's authoring source file and line in your IDE |
+| **`Alt + X`** | **Toggle Inspect Boxes** | Pause or resume hover selection boxes for clean, uninterrupted browsing |
+| **`Ctrl + Click`** / **`Cmd + Click`** | **Multi-Select** | Select multiple elements for batch export, path copying, or AI prompt context |
+| **`Shift + ↑ / ↓ / ← / →`** | **2D Spatial Nav** | Move focus visually between adjacent layout elements and component cards |
+| **`Shift + Tab`** | **Reading Order** | Step forward through the natural visual DOM reading flow |
+| **`Escape`** | **Clear Selection** | Clear active highlights, tooltips, and multi-element selections |
+| **Click Floating Badge** | **Toggle Drawer** | Open the ViteLens DevTools drawer for recording, settings, and exports |
 
 ---
 
 ## UI Flow Recording & Test Generation
 
-Click the floating controller button to open the ViteLens Drawer:
+Click the floating controller button or press `Alt + V` to open the ViteLens Drawer:
 
-1. **Start Recording**: Click **Record User Flow** to capture clicks, text entries, and page navigations.
+1. **Start Recording**: Click **Record User Flow** to begin tracking clicks, text inputs, and navigation actions in real time.
 2. **Export to Playwright**: Generates a resilient Playwright test script:
    ```ts
    import { test, expect } from '@playwright/test';
@@ -223,8 +293,9 @@ Click the floating controller button to open the ViteLens Drawer:
      await page.locator('button#submit-button').click();
    });
    ```
-3. **Export to Cypress**: Generates standard Cypress test suites.
-4. **Export to AI Context**: Generates structured Markdown tables containing DOM hierarchies, CSS classes, and bounding coordinates.
+3. **Export to Cypress**: Generates standard Cypress E2E test suites with semantic selectors.
+4. **Export to JSON**: Generates complete metadata arrays containing DOM selectors, bounding boxes, text content, and component disk paths.
+5. **Export to AI Context**: Generates structured Markdown tables designed for prompt injection into AI coding assistants (Claude, Gemini, ChatGPT, Codex).
 
 ---
 
@@ -265,6 +336,38 @@ ViteLens enforces three strict fail-closed security boundaries:
 
 ---
 
+## Clean Uninstallation
+
+ViteLens is engineered to leave zero residual modifications when uninstalled.
+
+### Step 1: Clean Config and Runtime Injections
+
+Run the CLI disable command to automatically remove the `viteLens()` plugin hook from your `vite.config.ts` and clean any injected `import 'vite-lens/runtime'` statements from your application entry files:
+
+```bash
+npx vite-lens disable
+```
+
+### Step 2: Remove Package Dependency
+
+Uninstall ViteLens from your package dependencies:
+
+```bash
+npm uninstall vite-lens
+# or
+pnpm remove vite-lens
+# or
+yarn remove vite-lens
+```
+
+### Step 3: Remove Browser Extension (If Applicable)
+
+1. Open `chrome://extensions` or `edge://extensions`.
+2. Locate **ViteLens** in your installed extensions list.
+3. Click **Remove** to delete the unpacked extension.
+
+---
+
 ## Roadmap
 
 - [x] **Visual Component Inspector & Breadcrumb Hierarchy**
@@ -273,8 +376,8 @@ ViteLens enforces three strict fail-closed security boundaries:
 - [x] **UI Journey Flow Recorder (Playwright & Cypress Exporters)**
 - [x] **Multi-Select AI Prompt Context Generator**
 - [x] **2D Spatial Keyboard Navigation Engine**
-- [x] **Zero-Config CLI (`npx vite-lens`)**
-- [ ] **Next.js & Turbopack Support Module**
+- [x] **Interactive TUI & 1-Command CLI (`npx vite-lens`)**
+- [x] **Direct Client Runtime Import (`import 'vite-lens/runtime'`)**
 - [ ] **Component Render Performance Profiler**
 - [ ] **Visual Regression Snapshot Exporter**
 

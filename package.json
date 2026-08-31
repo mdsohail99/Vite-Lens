@@ -1,13 +1,16 @@
 {
   "name": "vite-lens",
-  "version": "0.1.0",
-  "description": "A portable dev inspector for React+Vite projects. Hover-highlight, keyboard navigation, element path recording — localhost only, zero project code changes.",
+  "version": "0.2.0",
+  "description": "Dev inspector, UI flow recorder & click-to-editor navigator for Vite and modern web apps.",
   "keywords": [
     "vite",
     "vite-plugin",
     "devtools",
     "inspector",
     "react",
+    "vue",
+    "svelte",
+    "solidjs",
     "debug",
     "element-inspector"
   ],
@@ -15,12 +18,12 @@
   "author": "mdsohail99 <https://github.com/mdsohail99>",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/mdsohail99/vite-lens.git"
+    "url": "git+https://github.com/mdsohail99/Vite-Lens.git"
   },
   "bugs": {
-    "url": "https://github.com/mdsohail99/vite-lens/issues"
+    "url": "https://github.com/mdsohail99/Vite-Lens/issues"
   },
-  "homepage": "https://github.com/mdsohail99/vite-lens#readme",
+  "homepage": "https://github.com/mdsohail99/Vite-Lens#readme",
   "type": "module",
   "main": "./dist/plugin.cjs",
   "module": "./dist/plugin.js",
@@ -30,6 +33,16 @@
       "types": "./dist/plugin.d.ts",
       "import": "./dist/plugin.js",
       "require": "./dist/plugin.cjs"
+    },
+    "./runtime": {
+      "types": "./dist/runtime.d.ts",
+      "import": "./dist/runtime.js",
+      "require": "./dist/runtime.cjs"
+    },
+    "./client": {
+      "types": "./dist/runtime.d.ts",
+      "import": "./dist/runtime.js",
+      "require": "./dist/runtime.cjs"
     }
   },
   "bin": {

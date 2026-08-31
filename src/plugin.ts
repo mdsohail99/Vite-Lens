@@ -220,7 +220,21 @@ export function viteLens(options: ViteLensOptions = {}): Plugin {
 
   return {
     name: 'vite-lens',
-    apply: 'serve',
+    enforce: 'pre',
+
+    config(userConfig) {
+      if (disabled) return {};
+      const projectRoot = (userConfig.root || process.cwd()).replace(/\\/g, '/');
+      return {
+        define: {
+          '__VITE_LENS_PROJECT_ROOT__': JSON.stringify(projectRoot),
+          'window.__VITE_LENS_PROJECT_ROOT__': JSON.stringify(projectRoot),
+        },
+        build: {
+          sourcemap: userConfig.build?.sourcemap ?? true,
+        },
+      };
+    },
 
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
@@ -333,7 +347,7 @@ export function viteLens(options: ViteLensOptions = {}): Plugin {
         return;
       }
 
-      const relativePath = id.replace(serverRootClean(id), '').replace(/^[/\\]+/, '');
+      const cleanId = id.replace(/\\/g, '/').split('?')[0];
 
       // Fast binary search line offsets for exact line and column calculation
       const lineOffsets: number[] = [0];
@@ -360,9 +374,11 @@ export function viteLens(options: ViteLensOptions = {}): Plugin {
       }
 
       const tagged = code.replace(
-        /<([a-zA-Z0-9_$-]+)(\s+|>)/g,
-        (match, tag, rest, offset) => {
+        /(^|[^/\\a-zA-Z0-9_$-])<([a-zA-Z0-9_$-]+)(\s+|>)/g,
+        (match, prefix, tag, rest, offset) => {
           if (
+            prefix === '/' ||
+            prefix === '\\' ||
             tag.startsWith('Fragment') ||
             tag.startsWith('React.Fragment') ||
             tag.startsWith('_') ||
@@ -372,8 +388,16 @@ export function viteLens(options: ViteLensOptions = {}): Plugin {
           ) {
             return match;
           }
-          const { line, col } = getLineCol(offset);
-          return `<${tag} data-lens-source="${relativePath}:${line}:${col}"${rest}`;
+
+          // Check if on a line with single-line comment before tag
+          const lineStart = code.lastIndexOf('\n', offset);
+          const currentLine = code.slice(lineStart === -1 ? 0 : lineStart, offset);
+          if (currentLine.includes('//')) {
+            return match;
+          }
+
+          const { line, col } = getLineCol(offset + prefix.length);
+          return `${prefix}<${tag} data-lens-source="${cleanId}:${line}:${col}"${rest}`;
         }
       );
 

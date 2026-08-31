@@ -25,6 +25,9 @@ export default defineConfig({
     rollupOptions: {
       // Bundle React inside — inspector must be fully self-contained
       // so it works in any project regardless of its React setup
+      output: {
+        exports: 'named',
+      },
     },
     minify: true,
     target: 'es2018',

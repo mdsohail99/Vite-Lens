@@ -291,8 +291,8 @@ export function lookupComponentDiskPath(componentName: string): string | null {
     }
   }
 
-  // 5. Fallback candidate source filename from stem
-  return `${stem}.tsx`;
+  // 5. If not found in index, return null so parent component is used
+  return null;
 }
 
 /**

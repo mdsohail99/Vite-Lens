@@ -278,6 +278,34 @@ export default function ViteLens() {
   const isRecordingRef = useRef<boolean>(false);
   const navigationHistoryRef = useRef<RecordedStep[]>([]);
 
+  const [isInspectorEnabled, setIsInspectorEnabled] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('vite_lens_inspector_enabled');
+      return saved !== null ? saved === 'true' : true;
+    } catch {
+      return true;
+    }
+  });
+  const isInspectorEnabledRef = useRef(isInspectorEnabled);
+  isInspectorEnabledRef.current = isInspectorEnabled;
+
+  const toggleInspector = (explicitState?: boolean) => {
+    const next = explicitState !== undefined ? explicitState : !isInspectorEnabledRef.current;
+    setIsInspectorEnabled(next);
+    isInspectorEnabledRef.current = next;
+    try {
+      localStorage.setItem('vite_lens_inspector_enabled', String(next));
+    } catch {}
+    if (!next) {
+      hoveredElRef.current = null;
+      setHighlights([]);
+      setTooltip(null);
+      flashToast('Inspector Paused (Selecting boxes hidden)');
+    } else {
+      flashToast('Inspector Active (Hover boxes enabled)');
+    }
+  };
+
   // AssistiveTouch single unified position
   const [floatingPos, setFloatingPos] = useState<{ x: number; y: number }>(() => {
     try {
@@ -367,6 +395,14 @@ export default function ViteLens() {
   useEffect(() => {
     const handleMove = (e: MouseEvent) => {
       if (e.buttons > 0) return;
+      if (!isInspectorEnabledRef.current) {
+        if (hoveredElRef.current) {
+          hoveredElRef.current = null;
+          setHighlights([]);
+          setTooltip(null);
+        }
+        return;
+      }
       const el = e.target as HTMLElement;
       if (el.closest(`[${LENS_ATTR}]`)) return;
 
@@ -474,6 +510,13 @@ export default function ViteLens() {
     };
 
     const handleKey = (e: KeyboardEvent) => {
+      // Alt + X: Toggle inspector hover boxes on/off
+      if (e.altKey && (e.key === 'x' || e.key === 'X')) {
+        e.preventDefault();
+        toggleInspector();
+        return;
+      }
+
       if (e.key === 'Escape') {
         multiSelectRef.current = [];
         setMultiSelect([]);
@@ -902,8 +945,9 @@ export default function ViteLens() {
           <button
             onClick={(e) => {
               e.stopPropagation();
-              navigator.clipboard.writeText(multiSelect.map((i) => i.path).join('\n'));
-              flashToast('Copied paths to clipboard');
+              const paths = multiSelect.map((i) => i.source?.fullPath || (i.source?.fileName ? `${i.source.fileName}:${i.source.lineNumber || 1}` : i.path)).join('\n');
+              navigator.clipboard.writeText(paths);
+              flashToast('Copied full source paths');
             }}
             style={btnStyle(isDark ? '#141c2e' : '#f1f5f9', theme.accentText, theme.borderSubtle)}
           >
@@ -913,7 +957,16 @@ export default function ViteLens() {
           <button
             onClick={(e) => {
               e.stopPropagation();
-              const json = JSON.stringify(multiSelect.map((i) => i.path), null, 2);
+              const json = JSON.stringify(
+                multiSelect.map((i) => ({
+                  component: i.source?.componentName ? `<${i.source.componentName} />` : undefined,
+                  sourceLocation: i.source?.fullPath || (i.source?.fileName ? `${i.source.fileName}:${i.source.lineNumber || 1}` : undefined),
+                  domSelector: i.path,
+                  text: i.text ? i.text.trim() : undefined,
+                })),
+                null,
+                2
+              );
               navigator.clipboard.writeText(json);
               flashToast('Copied JSON data');
             }}
@@ -1136,6 +1189,76 @@ export default function ViteLens() {
               </div>
             </div>
 
+            {/* Element Inspector Toggle Switch (Disables only hover/selecting boxes; recorder stays functional) */}
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                padding: '6px 10px',
+                background: theme.inputBg,
+                borderRadius: 8,
+                marginBottom: 9,
+                border: `1px solid ${theme.borderSubtle}`,
+              }}
+            >
+              <div>
+                <div style={{ fontSize: 11, fontWeight: 600, color: theme.text, display: 'flex', alignItems: 'center', gap: 5 }}>
+                  <span
+                    style={{
+                      width: 7,
+                      height: 7,
+                      borderRadius: '50%',
+                      background: isInspectorEnabled ? '#10b981' : '#94a3b8',
+                    }}
+                  />
+                  <span>Inspect Boxes</span>
+                </div>
+                <div style={{ fontSize: 9.5, color: theme.muted, marginTop: 1 }}>
+                  {isInspectorEnabled ? 'Hover boxes on (Alt+X to pause)' : 'Paused — clean browsing mode'}
+                </div>
+              </div>
+              <button
+                role="switch"
+                aria-checked={isInspectorEnabled}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  toggleInspector();
+                }}
+                title={isInspectorEnabled ? 'Click to Pause hover boxes (Alt+X)' : 'Click to Enable hover boxes (Alt+X)'}
+                style={{
+                  position: 'relative',
+                  width: 38,
+                  height: 22,
+                  borderRadius: 11,
+                  background: isInspectorEnabled ? '#10b981' : (isDark ? '#334155' : '#cbd5e1'),
+                  border: 'none',
+                  padding: 0,
+                  cursor: 'pointer',
+                  outline: 'none',
+                  flexShrink: 0,
+                  transition: 'background 0.22s ease',
+                  display: 'flex',
+                  alignItems: 'center',
+                }}
+              >
+                <div
+                  style={{
+                    position: 'absolute',
+                    top: 2.5,
+                    left: 3,
+                    width: 17,
+                    height: 17,
+                    borderRadius: '50%',
+                    background: '#ffffff',
+                    boxShadow: '0 1px 3px rgba(0,0,0,0.3)',
+                    transform: isInspectorEnabled ? 'translateX(15px)' : 'translateX(0px)',
+                    transition: 'transform 0.22s cubic-bezier(0.4, 0, 0.2, 1)',
+                  }}
+                />
+              </button>
+            </div>
+
             {/* Record Button */}
             <button
               onClick={toggleRecording}
@@ -1169,12 +1292,12 @@ export default function ViteLens() {
               )}
             </button>
 
-            <div style={{ fontSize: 11, color: theme.muted, textAlign: 'center', marginBottom: 8 }}>
+            <div style={{ fontSize: 10.5, color: theme.muted, textAlign: 'center', marginBottom: 8 }}>
               {isRecording
                 ? 'Recording active — Click elements on page'
                 : navigationHistory.length > 0
                 ? `${navigationHistory.length} step${navigationHistory.length !== 1 ? 's' : ''} recorded`
-                : 'Ctrl+Click = Multi-Select · Alt+Click = IDE'}
+                : 'Ctrl+Click = Multi-Select · Alt+Click = IDE · Alt+X = Toggle'}
             </div>
 
             {/* Live Step History List Container */}
@@ -1322,7 +1445,7 @@ export default function ViteLens() {
                 ))}
               </select>
 
-              {/* Project Root (Optional for local projects) */}
+              {/* Workspace Path (For 1-Click Alt+Click IDE Jumps) */}
               <div style={{ marginTop: 8 }}>
                 <div
                   style={{
@@ -1332,9 +1455,14 @@ export default function ViteLens() {
                     fontWeight: 600,
                     textTransform: 'uppercase',
                     letterSpacing: '0.5px',
+                    display: 'flex',
+                    justifyContent: 'space-between',
                   }}
                 >
-                  Project Root (Optional)
+                  <span>Workspace Path (Alt + Click IDE)</span>
+                  <span style={{ color: projectRoot ? '#10b981' : '#f59e0b', fontSize: 9.5 }}>
+                    {projectRoot ? '● Connected' : '○ Not Set'}
+                  </span>
                 </div>
                 <input
                   type="text"
@@ -1343,7 +1471,7 @@ export default function ViteLens() {
                   onChange={(e) => saveProjectRoot(e.target.value)}
                   onBlur={() => {
                     if (projectRoot.trim()) {
-                      flashToast(`Saved Project Root: ${projectRoot.trim()}`);
+                      flashToast(`Saved Workspace Path: ${projectRoot.trim()}`);
                     }
                   }}
                   onClick={(e) => e.stopPropagation()}
@@ -1358,8 +1486,12 @@ export default function ViteLens() {
                     fontSize: 11.5,
                     outline: 'none',
                     boxSizing: 'border-box',
+                    fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
                   }}
                 />
+                <div style={{ fontSize: 9.5, color: theme.muted, marginTop: 3 }}>
+                  Disk path for 1-click Alt + Click IDE jumps
+                </div>
               </div>
             </div>
           </div>
