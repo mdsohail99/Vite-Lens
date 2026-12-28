@@ -53,6 +53,13 @@ async function openInEditor(ide) {
 }
 
 const isWin = process.platform === 'win32';
+// Windows may report the temp dir as an 8.3 short path (RUNNER~1) in the
+// test process while the plugin resolves the real long path (runneradmin).
+// Compare commands with the fixture-dir prefix normalised away.
+const normaliseCmd = (line) =>
+  line.replace(/[^\s]*?(vite-lens-fixture-[^\\/\s]+)/, '$1');
+const assertCmd = (lines, want) =>
+  assert.deepEqual(lines.map(normaliseCmd), [normaliseCmd(want)]);
 const pathForOnly = (dir) => isWin ? dir : `${dir}${delimiter}/usr/bin${delimiter}/bin`;
 
 for (const [ide, expected] of CASES) {
@@ -64,7 +71,7 @@ for (const [ide, expected] of CASES) {
     }
     const lines = await openInEditor(ide);
     const want = expected.replace('{file}', join(fixture.root, 'src', 'App.jsx'));
-    assert.deepEqual(lines, [want]);
+    assertCmd(lines, want);
   });
 }
 
@@ -77,7 +84,7 @@ test('windsurf falls back to devin-desktop when windsurf binary is missing', asy
     const res = await fetch(`${base}/__vite_lens__/open-in-editor?file=src/App.jsx&line=3&col=24&ide=windsurf`);
     assert.equal(res.status, 200);
     const lines = await waitFor(() => (only.read().length ? only.read() : null));
-    assert.deepEqual(lines, [`devin-desktop -g ${join(fixture.root, 'src', 'App.jsx')}:3:24`]);
+    assertCmd(lines, `devin-desktop -g ${join(fixture.root, 'src', 'App.jsx')}:3:24`);
   } finally {
     process.env.PATH = originalPath;
     fake.use();
@@ -92,7 +99,7 @@ test('devin-desktop falls back to windsurf when devin-desktop binary is missing'
     const res = await fetch(`${base}/__vite_lens__/open-in-editor?file=src/App.jsx&line=3&col=24&ide=devin-desktop`);
     assert.equal(res.status, 200);
     const lines = await waitFor(() => (only.read().length ? only.read() : null));
-    assert.deepEqual(lines, [`windsurf -g ${join(fixture.root, 'src', 'App.jsx')}:3:24`]);
+    assertCmd(lines, `windsurf -g ${join(fixture.root, 'src', 'App.jsx')}:3:24`);
   } finally {
     process.env.PATH = originalPath;
     fake.use();
