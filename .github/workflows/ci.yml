@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build-and-test:
+    name: Node ${{ matrix.node }} / Vite ${{ matrix.vite }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [20, 22]
+        vite: [5, 6, 7, 8]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # The fixture tests run against the Vite version in the matrix.
+      # plugin-react majors track Vite majors; pick the matching one.
+      - name: Install Vite ${{ matrix.vite }} for fixture tests
+        run: |
+          case "${{ matrix.vite }}" in
+            5) npm install --no-save vite@5 @vitejs/plugin-react@4 ;;
+            6) npm install --no-save vite@6 @vitejs/plugin-react@4 ;;
+            7) npm install --no-save vite@7 @vitejs/plugin-react@5 ;;
+            8) npm install --no-save vite@8 @vitejs/plugin-react@6 ;;
+          esac
+
+      - name: Build
+        run: npm run build
+
+      - name: Typecheck
+        run: npx tsc --noEmit
+
+      - name: Test
+        run: node --test tests/*.test.mjs
