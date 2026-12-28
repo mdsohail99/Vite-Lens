@@ -32,7 +32,7 @@
 
 ### Key Capabilities
 
-1. **1-Click Editor Jumps (`Alt + Click`)**: Click any element on your page to open its exact source file and line in **Antigravity IDE**, **Cursor**, **VS Code**, **Windsurf**, **WebStorm**, **IntelliJ IDEA**, **Zed**, or **Sublime Text**.
+1. **1-Click Editor Jumps (`Alt + Click`)**: Click any element on your page to open its exact source file and line in **Antigravity IDE**, **Cursor**, **VS Code**, **Windsurf / Devin Desktop**, **WebStorm**, **IntelliJ IDEA**, **Zed**, or **Sublime Text**.
 2. **Inspect Boxes Toggle (`Alt + X`)**: Toggle hover selection boxes on or off instantly. Pause highlighting whenever you want a clean browsing experience while keeping the recorder and drawer available.
 3. **UI Flow Recording**: Record user interactions (clicks, keyboard navigation, inputs) and export ready-to-run **Playwright** TypeScript tests, **Cypress** test specs, structured **JSON**, or **AI Prompt Markdown**.
 4. **Multi-Element Selection (`Ctrl + Click` / `Cmd + Click`)**: Select multiple components across the page to copy their full disk paths or export batch metadata for AI refactoring prompts.
@@ -99,11 +99,13 @@ flowchart TD
 
 | Category | Supported Technologies |
 |---|---|
-| **Frameworks** | React 18 & 19, Preact, SolidJS, Vue 2 & 3, Svelte (3/4/5), Astro |
-| **Bundlers** | Vite 5.x, Vite 6.x |
-| **Editors** | Antigravity IDE, Cursor, Visual Studio Code, VS Code Insiders, Windsurf, VSCodium, WebStorm, IntelliJ IDEA, Zed, Sublime Text |
+| **Frameworks** | React 18 & 19, SolidJS, Vue 3, Svelte 5 (verified); Preact, Vue 2, Svelte 3/4 (expected, unverified); Astro — see note below |
+| **Bundlers** | Vite 5.x, 6.x, 7.x, 8.x (peer range `vite >=5`) |
+| **Editors** | Antigravity IDE, Cursor, Visual Studio Code, VS Code Insiders, Windsurf / Devin Desktop, VSCodium, WebStorm, IntelliJ IDEA, Zed, Sublime Text |
 | **Browsers** | Chrome, Edge, Brave, Arc, Opera, Firefox, Safari |
 | **Platforms** | Windows 10/11, macOS, Linux |
+
+> **Astro note:** Fixed in 0.3.0 — add `viteLens()` under `vite.plugins` in `astro.config.mjs`; the inspector loads in dev and source lines point at the raw `.astro` file. (In 0.2.0 the inspector did not load in Astro and source lines were wrong.)
 
 ---
 
@@ -183,10 +185,12 @@ If you prefer explicit configuration in your project:
 
    export default defineConfig({
      plugins: [
-       react(),
+       // List viteLens() first (the CLI does this too). Line numbers stay
+       // exact either way, but first is the recommended order.
        viteLens({
-         editor: 'auto', // 'antigravity' | 'cursor' | 'vscode' | 'windsurf' | 'webstorm' | 'auto'
+         editor: 'auto', // 'antigravity' | 'cursor' | 'vscode' | 'windsurf' | 'devin-desktop' | 'webstorm' | 'auto'
        }),
+       react(),
      ],
    });
    ```
@@ -242,6 +246,8 @@ Inspect and record flows on any local web application with zero npm dependencies
 4. Click **Load unpacked** and select the `extension` directory inside the repository.
 5. Open your local application at `http://localhost:*` — ViteLens activates automatically.
 
+The extension only has access to localhost-style addresses by default (`localhost`, `127.0.0.1`, `[::1]`, `*.localhost`, `*.local`). Turning on **All Websites** in the popup asks Chrome for optional access to all sites at that moment; turning it off removes that access again. The inspector bundle is listed as a web-accessible resource so the page can load it when the extension is active.
+
 ---
 
 ## Supported Editors & Configuration
@@ -254,7 +260,7 @@ ViteLens supports automatic detection and direct execution across all major deve
 | **Cursor** | `'cursor'` | `cursor://file/...` | Full Support |
 | **Visual Studio Code** | `'vscode'` | `vscode://file/...` | Full Support |
 | **VS Code Insiders** | `'vscode-insiders'` | `vscode-insiders://file/...` | Full Support |
-| **Windsurf** | `'windsurf'` | `windsurf://file/...` | Full Support |
+| **Windsurf / Devin Desktop** | `'windsurf'` | `windsurf://file/...` | Full Support |
 | **VSCodium** | `'vscodium'` | `vscodium://file/...` | Full Support |
 | **WebStorm** | `'webstorm'` | `webstorm://open?file=...` | Full Support |
 | **IntelliJ IDEA** | `'intellij'` | `idea://open?file=...` | Full Support |
@@ -308,7 +314,7 @@ import { viteLens } from 'vite-lens';
 export default defineConfig({
   plugins: [
     viteLens({
-      // Preferred editor ('antigravity' | 'cursor' | 'vscode' | 'windsurf' | 'webstorm' | 'auto')
+      // Preferred editor ('antigravity' | 'cursor' | 'vscode' | 'windsurf' | 'devin-desktop' | 'webstorm' | 'auto')
       editor: 'auto',
 
       // Custom project root directory (useful for monorepos)
@@ -332,7 +338,7 @@ ViteLens enforces three strict fail-closed security boundaries:
 
 1. **Build Isolation**: Uses Vite's `apply: 'serve'` lifecycle hook. The plugin and its runtime scripts are physically omitted from production bundles (`vite build`).
 2. **Hostname Validation**: The client script validates `window.location.hostname` and remains inactive on non-localhost origins.
-3. **Extension Permission Bounds**: The browser extension requests permissions strictly for `http://localhost/*` and `http://127.0.0.1/*`.
+3. **Extension Permission Bounds**: The browser extension holds host permissions only for localhost-style addresses (`localhost`, `127.0.0.1`, `[::1]`, `*.localhost`, `*.local`). Access to all websites is an *optional* permission, requested only when you enable All Websites in the popup and removed when you disable it.
 
 ---
 
@@ -371,7 +377,7 @@ yarn remove vite-lens
 ## Roadmap
 
 - [x] **Visual Component Inspector & Breadcrumb Hierarchy**
-- [x] **Multi-IDE Launcher (Antigravity, Cursor, VS Code, Windsurf, WebStorm)**
+- [x] **Multi-IDE Launcher (Antigravity, Cursor, VS Code, Windsurf / Devin Desktop, WebStorm)**
 - [x] **0ms Vite HMR WebSocket Fast Path**
 - [x] **UI Journey Flow Recorder (Playwright & Cypress Exporters)**
 - [x] **Multi-Select AI Prompt Context Generator**

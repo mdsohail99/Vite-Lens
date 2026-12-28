@@ -309,7 +309,7 @@ export default function ViteLens() {
   // AssistiveTouch single unified position
   const [floatingPos, setFloatingPos] = useState<{ x: number; y: number }>(() => {
     try {
-      const saved = localStorage.getItem('vite_lens_pos');
+      const saved = localStorage.getItem('vite_lens_pos_v2');
       if (saved) {
         const parsed = JSON.parse(saved);
         if (typeof parsed.x === 'number' && typeof parsed.y === 'number') {
@@ -317,7 +317,13 @@ export default function ViteLens() {
         }
       }
     } catch {}
-    return { x: 24, y: 24 };
+    // Default bottom-right so the bubble/panel never covers top-left app
+    // content (nav, headings, primary controls). Expanding clamps the
+    // panel inside the viewport, growing up-left from the bubble.
+    return {
+      x: Math.max(12, (typeof window !== 'undefined' ? window.innerWidth : 1024) - 74),
+      y: Math.max(12, (typeof window !== 'undefined' ? window.innerHeight : 768) - 74),
+    };
   });
   const floatingPosRef = useRef<{ x: number; y: number }>(floatingPos);
 
@@ -587,16 +593,94 @@ export default function ViteLens() {
       }
     };
 
+
+    // ── Record typed/selected values when Recording is active ─────────────
+    let fillTimer: ReturnType<typeof setTimeout> | null = null;
+    const recordValueStep = (el: HTMLElement) => {
+      if (!isRecordingRef.current) return;
+      if (el.closest(`[${LENS_ATTR}]`)) return;
+      const field = el as HTMLInputElement;
+      const tag = el.tagName;
+      if (tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT') return;
+      const type = (field.type || '').toLowerCase();
+      let method = 'fill';
+      let value = field.value ?? '';
+      let masked = false;
+      if (tag === 'SELECT') method = 'select';
+      else if (type === 'checkbox' || type === 'radio') { method = 'check'; value = String(field.checked); }
+      else if (type === 'password') { masked = true; value = '••••••••'; }
+      const rect = el.getBoundingClientRect();
+      const path = getElementPath(el);
+      const source = getElementSourceInfo(el);
+      const text =
+        el.getAttribute('placeholder') || el.getAttribute('aria-label') || el.getAttribute('name') || undefined;
+      const history = navigationHistoryRef.current;
+      // Blur/change re-fires with the same value after other steps: skip dupes.
+      for (let i = history.length - 1; i >= 0; i--) {
+        const prev = history[i];
+        if (prev.path !== path) continue;
+        if (prev.method === method) {
+          if (prev.value === value) return;
+          break;
+        }
+        if (prev.method === 'click') break;
+      }
+      const last = history[history.length - 1];
+      if (last && last.method === method && last.path === path) {
+        // Same field still being typed in: update the step, don't spam steps.
+        last.value = value;
+        last.masked = masked || undefined;
+        last.timestamp = Date.now();
+        navigationHistoryRef.current = [...history];
+      } else {
+        navigationHistoryRef.current = [
+          ...history,
+          {
+            step: history.length + 1,
+            timestamp: Date.now(),
+            method,
+            path,
+            text,
+            value,
+            masked: masked || undefined,
+            source,
+            rect: {
+              top: Math.round(rect.top),
+              left: Math.round(rect.left),
+              width: Math.round(rect.width),
+              height: Math.round(rect.height),
+            },
+          },
+        ];
+      }
+      setNavigationHistory([...navigationHistoryRef.current]);
+    };
+    const handleInput = (e: Event) => {
+      const el = e.target as HTMLElement;
+      if (fillTimer) clearTimeout(fillTimer);
+      // Debounce typing; the final value lands as one fill step.
+      fillTimer = setTimeout(() => recordValueStep(el), 500);
+    };
+    const handleChange = (e: Event) => {
+      if (fillTimer) clearTimeout(fillTimer);
+      recordValueStep(e.target as HTMLElement);
+    };
+
     window.addEventListener('mousemove', handleMove, { passive: true });
     window.addEventListener('mouseout', handleLeave, { passive: true });
     window.addEventListener('click', handleClick, { capture: true });
     window.addEventListener('keydown', handleKey);
+    window.addEventListener('input', handleInput, { capture: true });
+    window.addEventListener('change', handleChange, { capture: true });
 
     return () => {
       window.removeEventListener('mousemove', handleMove);
       window.removeEventListener('mouseout', handleLeave);
       window.removeEventListener('click', handleClick, { capture: true });
       window.removeEventListener('keydown', handleKey);
+      window.removeEventListener('input', handleInput, { capture: true });
+      window.removeEventListener('change', handleChange, { capture: true });
+      if (fillTimer) clearTimeout(fillTimer);
     };
   }, [preferredIDE]);
 
@@ -626,10 +710,11 @@ export default function ViteLens() {
       if (isDraggingRef.current) {
         isDraggingRef.current = false;
         try {
-          localStorage.setItem('vite_lens_pos', JSON.stringify(floatingPosRef.current));
+          localStorage.setItem('vite_lens_pos_v2', JSON.stringify(floatingPosRef.current));
         } catch {}
       }
     };
+
 
     window.addEventListener('mousemove', handleMove, { passive: true });
     window.addEventListener('mouseup', handleUp);
@@ -906,6 +991,7 @@ export default function ViteLens() {
             boxShadow: theme.cardShadow,
             border: `1px solid ${theme.cardBorder}`,
             zIndex: 10005,
+            pointerEvents: 'none',
             display: 'flex',
             alignItems: 'center',
             gap: 7,

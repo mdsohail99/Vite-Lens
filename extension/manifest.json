@@ -1,45 +1,61 @@
 {
-  "manifest_version": 3,
-  "name": "ViteLens — Dev Inspector",
-  "version": "0.1.0",
-  "description": "Portable element inspector & UI journey recorder for local and web development.",
-  "icons": {
-    "16": "icon-16.png",
-    "32": "icon-32.png",
-    "48": "icon-48.png",
-    "128": "icon-128.png"
-  },
   "action": {
-    "default_popup": "popup.html",
-    "default_title": "ViteLens Inspector",
     "default_icon": {
+      "128": "icon-128.png",
       "16": "icon-16.png",
       "32": "icon-32.png",
-      "48": "icon-48.png",
-      "128": "icon-128.png"
-    }
+      "48": "icon-48.png"
+    },
+    "default_popup": "popup.html",
+    "default_title": "ViteLens Inspector"
   },
-  "permissions": [
-    "storage",
-    "activeTab"
+  "content_scripts": [
+    {
+      "js": [
+        "content.js"
+      ],
+      "matches": [
+        "*://localhost/*",
+        "*://127.0.0.1/*",
+        "*://[::1]/*",
+        "*://*.localhost/*",
+        "*://*.local/*"
+      ],
+      "run_at": "document_idle"
+    }
   ],
+  "description": "Portable element inspector & UI journey recorder. Runs on localhost by default; all-websites access is optional and only requested when you enable it in the popup.",
   "host_permissions": [
+    "*://localhost/*",
+    "*://127.0.0.1/*",
+    "*://[::1]/*",
+    "*://*.localhost/*",
+    "*://*.local/*"
+  ],
+  "icons": {
+    "128": "icon-128.png",
+    "16": "icon-16.png",
+    "32": "icon-32.png",
+    "48": "icon-48.png"
+  },
+  "manifest_version": 3,
+  "name": "ViteLens — Dev Inspector",
+  "optional_host_permissions": [
     "<all_urls>"
   ],
-  "content_scripts": [
+  "permissions": [
+    "storage",
+    "activeTab",
+    "scripting"
+  ],
+  "version": "0.3.0",
+  "web_accessible_resources": [
     {
       "matches": [
         "<all_urls>"
       ],
-      "js": ["content.js"],
-      "run_at": "document_idle"
-    }
-  ],
-  "web_accessible_resources": [
-    {
-      "resources": ["inspector.iife.js"],
-      "matches": [
-        "<all_urls>"
+      "resources": [
+        "inspector.iife.js"
       ]
     }
   ]

@@ -71,15 +71,73 @@ function broadcastThemeChange(theme) {
 // Load saved preferences
 chrome.storage.local.get(
   { localhostEnabled: true, allWebsitesEnabled: false, theme: 'system' },
-  (res) => {
+  async (res) => {
     updateUI(res.allWebsitesEnabled, res.localhostEnabled);
     applyTheme(res.theme || 'system');
+    // Reconcile: if all-websites was left on and permission is still
+    // granted, make sure the dynamic content script is registered.
+    if (res.allWebsitesEnabled) {
+      const granted = await chrome.permissions.contains({
+        origins: ['<all_urls>'],
+      });
+      if (granted) await registerAllSitesScript();
+    }
   }
 );
 
+// All-websites mode uses an OPTIONAL host permission: the extension only
+// has localhost access by default, and <all_urls> is requested here, in the
+// popup click, only when the user turns this toggle on. The content script
+// for non-localhost sites is registered dynamically once granted, and both
+// the registration and the permission are removed when toggled off.
+const ALL_SITES_SCRIPT_ID = 'vite-lens-all-sites';
+
+async function registerAllSitesScript() {
+  const existing = await chrome.scripting.getRegisteredContentScripts({
+    ids: [ALL_SITES_SCRIPT_ID],
+  });
+  if (existing.length === 0) {
+    await chrome.scripting.registerContentScripts([
+      {
+        id: ALL_SITES_SCRIPT_ID,
+        matches: ['<all_urls>'],
+        js: ['content.js'],
+        runAt: 'document_idle',
+        persistAcrossSessions: true,
+      },
+    ]);
+  }
+}
+
+async function unregisterAllSitesScript() {
+  try {
+    await chrome.scripting.unregisterContentScripts({
+      ids: [ALL_SITES_SCRIPT_ID],
+    });
+  } catch (e) {
+    // Not registered (e.g. permission was never granted) — nothing to undo.
+  }
+}
+
 // Toggle All Websites
-allWebsitesToggle.addEventListener('change', () => {
+allWebsitesToggle.addEventListener('change', async () => {
   const allEnabled = allWebsitesToggle.checked;
+  if (allEnabled) {
+    const granted = await chrome.permissions.request({
+      origins: ['<all_urls>'],
+    });
+    if (!granted) {
+      // User declined the permission prompt: revert the toggle, stay local.
+      chrome.storage.local.get({ localhostEnabled: true }, (res) => {
+        updateUI(false, res.localhostEnabled);
+      });
+      return;
+    }
+    await registerAllSitesScript();
+  } else {
+    await unregisterAllSitesScript();
+    await chrome.permissions.remove({ origins: ['<all_urls>'] });
+  }
   chrome.storage.local.get({ localhostEnabled: true }, (res) => {
     chrome.storage.local.set(
       { allWebsitesEnabled: allEnabled, localhostEnabled: res.localhostEnabled },

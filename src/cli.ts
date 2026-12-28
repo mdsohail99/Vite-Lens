@@ -21,6 +21,8 @@ export type SupportedIDE =
   | 'cursor'
   | 'vscode'
   | 'windsurf'
+  | 'devin'
+  | 'devin-desktop'
   | 'webstorm'
   | 'intellij'
   | 'zed'
@@ -114,7 +116,8 @@ export const EDITORS: EditorInfo[] = [
   { id: 'antigravity', name: 'Antigravity IDE', command: 'antigravity-ide', icon: '🪐', category: 'primary' },
   { id: 'cursor', name: 'Cursor', command: 'cursor', icon: '⚡', category: 'primary' },
   { id: 'vscode', name: 'Visual Studio Code', command: 'code', icon: '📘', category: 'primary' },
-  { id: 'windsurf', name: 'Windsurf', command: 'windsurf', icon: '🌊', category: 'primary' },
+  { id: 'windsurf', name: 'Windsurf / Devin Desktop', command: 'windsurf', icon: '🌊', category: 'primary' },
+  { id: 'devin-desktop', name: 'Devin Desktop (formerly Windsurf)', command: 'devin-desktop', icon: '🌊', category: 'primary' },
   { id: 'webstorm', name: 'WebStorm', command: 'webstorm', icon: '🌐', category: 'primary' },
   { id: 'intellij', name: 'IntelliJ IDEA', command: 'idea', icon: '☕', category: 'primary' },
   { id: 'zed', name: 'Zed', command: 'zed', icon: '⚡', category: 'primary' },

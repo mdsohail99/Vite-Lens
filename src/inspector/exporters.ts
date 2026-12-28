@@ -10,6 +10,9 @@ export interface RecordedStep {
   method: string;
   path: string;
   text?: string;
+  /** Typed/selected value for fill/select/check steps (masked for passwords). */
+  value?: string;
+  masked?: boolean;
   source?: SourceInfo | null;
   rect: { top: number; left: number; width: number; height: number };
 }
@@ -39,7 +42,7 @@ function inferComponentName(path: string): string {
  * Cleans minified or meaningless component names like "fn", "d", "j", "Anonymous".
  */
 function cleanComponentName(source?: SourceInfo | null, path = ''): string {
-  if (source?.componentName && source.componentName.length > 2 && source.componentName !== 'Anonymous' && source.componentName !== 'fn') {
+  if (source?.componentName && source.componentName.length > 2 && source.componentName !== 'Anonymous' && source.componentName !== 'fn' && source.componentName !== 'Root') {
     return `<${source.componentName} />`;
   }
   if (source?.fileName) {
@@ -49,6 +52,11 @@ function cleanComponentName(source?: SourceInfo | null, path = ''): string {
   return `<${inferComponentName(path)} />`;
 }
 
+/** Strip legacy invalid segments like button["Click me"] -> button. */
+export function sanitizeSelector(path: string): string {
+  return path.replace(/([a-zA-Z][a-zA-Z0-9-]*)\["[^"]*"\]/g, '$1');
+}
+
 function escapeStr(s: string): string {
   return s.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
 }
@@ -56,7 +64,11 @@ function escapeStr(s: string): string {
 /**
  * Derives a clean Playwright locator string from a DOM path / tag / text.
  */
-export function getPlaywrightLocator(path: string, text?: string): string {
+export function getPlaywrightLocator(path: string, text?: string, method?: string): string {
+  const ph = path.match(/\[placeholder='((?:\\.|[^'])*)'\]/);
+  if (method === 'fill' && ph) {
+    return `page.getByPlaceholder('${escapeStr(ph[1].replace(/\\'/g, "'"))}')`;
+  }
   if (text && text.length > 0 && text.length < 40) {
     const escaped = escapeStr(text);
     if (path.includes('button')) {
@@ -72,10 +84,10 @@ export function getPlaywrightLocator(path: string, text?: string): string {
 
   if (text && text.length < 30) {
     const leaf = path.split(' > ').pop() || path;
-    return `page.locator('${escapeStr(leaf)}').filter({ hasText: '${escapeStr(text)}' })`;
+    return `page.locator('${escapeStr(sanitizeSelector(leaf))}').filter({ hasText: '${escapeStr(text)}' })`;
   }
 
-  return `page.locator('${escapeStr(path)}')`;
+  return `page.locator('${escapeStr(sanitizeSelector(path))}')`;
 }
 
 /**
@@ -91,13 +103,19 @@ export function exportToPlaywright(steps: RecordedStep[]): string {
   ];
 
   steps.forEach((s) => {
-    const loc = getPlaywrightLocator(s.path, s.text);
+    const loc = getPlaywrightLocator(s.path, s.text, s.method);
     const compName = cleanComponentName(s.source, s.path);
     codeLines.push(`  // Step ${s.step}: [${s.method.toUpperCase()}] on ${compName}`);
     codeLines.push(`  await ${loc}.scrollIntoViewIfNeeded();`);
     codeLines.push(`  await expect(${loc}).toBeVisible();`);
     if (s.method === 'click') {
       codeLines.push(`  await ${loc}.click();`);
+    } else if (s.method === 'fill') {
+      codeLines.push(`  await ${loc}.fill('${escapeStr(s.value ?? '')}');`);
+    } else if (s.method === 'select') {
+      codeLines.push(`  await ${loc}.selectOption('${escapeStr(s.value ?? '')}');`);
+    } else if (s.method === 'check') {
+      codeLines.push(`  await ${loc}.${s.value === 'false' ? 'uncheck' : 'check'}();`);
     }
     codeLines.push('');
   });
@@ -118,14 +136,23 @@ export function exportToCypress(steps: RecordedStep[]): string {
   ];
 
   steps.forEach((s) => {
-    codeLines.push(`    // Step ${s.step}: ${cleanComponentName(s.source, s.path)}`);
-    if (s.text && s.text.length < 40) {
-      codeLines.push(`    cy.contains('${s.text.replace(/'/g, "\\'")}').should('be.visible');`);
+    codeLines.push(`    // Step ${s.step}: [${s.method.toUpperCase()}] ${cleanComponentName(s.source, s.path)}`);
+    const selector = escapeStr(sanitizeSelector(s.path));
+    const leafTag = (sanitizeSelector(s.path).split(' > ').pop() || '').match(/^[a-z]+/)?.[0];
+    const isTextClick = s.method === 'click' && s.text && s.text.length < 40 && (leafTag === 'button' || leafTag === 'a');
+    if (isTextClick) {
+      // Valid Cypress: cy.contains('button', 'Click me') — never cy.get('button["Click me"]')
+      codeLines.push(`    cy.contains('${leafTag}', '${escapeStr(s.text!)}').should('be.visible').click();`);
+    } else if (s.method === 'fill') {
+      codeLines.push(`    cy.get('${selector}').should('be.visible').clear().type('${escapeStr(s.value ?? '')}');`);
+    } else if (s.method === 'select') {
+      codeLines.push(`    cy.get('${selector}').should('be.visible').select('${escapeStr(s.value ?? '')}');`);
+    } else if (s.method === 'check') {
+      codeLines.push(`    cy.get('${selector}').${s.value === 'false' ? 'uncheck' : 'check'}();`);
+    } else if (s.method === 'click') {
+      codeLines.push(`    cy.get('${selector}').should('be.visible').click();`);
     } else {
-      codeLines.push(`    cy.get('${s.path.replace(/'/g, "\\'")}').should('be.visible');`);
-    }
-    if (s.method === 'click') {
-      codeLines.push(`    cy.get('${s.path.replace(/'/g, "\\'")}').click();`);
+      codeLines.push(`    cy.get('${selector}').should('be.visible');`);
     }
     codeLines.push('');
   });
@@ -139,7 +166,7 @@ export function exportToCypress(steps: RecordedStep[]): string {
  * Exports selected elements or recorded steps as a clean, human-readable Markdown prompt for AI assistants.
  */
 export function exportToAIPrompt(
-  elements: Array<{ path: string; text?: string; source?: SourceInfo | null; rect?: DOMRect }>
+  elements: Array<{ path: string; text?: string; value?: string; method?: string; source?: SourceInfo | null; rect?: DOMRect }>
 ): string {
   if (elements.length === 1) {
     const el = elements[0];
@@ -155,8 +182,9 @@ export function exportToAIPrompt(
       '',
       `- **Component**: \`${compName}\``,
       sourceLoc !== 'Inferred from DOM' ? `- **Source Location**: \`${sourceLoc}\`` : '',
-      `- **DOM Selector**: \`${el.path}\``,
+      `- **DOM Selector**: \`${sanitizeSelector(el.path)}\``,
       cleanText ? `- **Visible Text**: "${cleanText}"` : '',
+      elements[0].value !== undefined ? `- **Entered Value**: "${elements[0].value}"` : '',
       '',
       '---',
       '### 📝 Instructions for AI:',
@@ -170,15 +198,15 @@ export function exportToAIPrompt(
   const lines: string[] = [
     '## 🎯 UI Components Target (Captured via ViteLens)',
     '',
-    '| # | Component | DOM Path | Visible Text | Source File |',
-    '|---|---|---|---|---|',
+    '| # | Component | DOM Path | Visible Text | Entered Value | Source File |',
+    '|---|---|---|---|---|---|',
   ];
 
   elements.forEach((el, i) => {
     const compName = cleanComponentName(el.source, el.path);
     const src = el.source?.fileName ? `${el.source.fileName}:${el.source.lineNumber || 1}` : '—';
     const cleanText = el.text ? `"${el.text.replace(/\s+/g, ' ').trim().substring(0, 35)}"` : '—';
-    lines.push(`| ${i + 1} | \`${compName}\` | \`${el.path}\` | ${cleanText} | \`${src}\` |`);
+    lines.push(`| ${i + 1} | \`${compName}\` | \`${sanitizeSelector(el.path)}\` | ${cleanText} | ${el.value !== undefined ? `"${el.value}"` : '—'} | \`${src}\` |`);
   });
 
   lines.push('');

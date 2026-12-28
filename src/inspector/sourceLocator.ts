@@ -96,7 +96,7 @@ export function isAbsolutePath(p: string): boolean {
 function isCleanComponentName(name?: string): boolean {
   if (!name) return false;
   if (name.length <= 2) return false;
-  if (['Anonymous', 'fn', 'element', 'Component', 'div', 'span'].includes(name)) return false;
+  if (['Anonymous', 'fn', 'element', 'Component', 'div', 'span', 'Root', 'StrictMode', 'Suspense', 'Fragment'].includes(name)) return false;
   return true;
 }
 
@@ -117,7 +117,7 @@ function inferNameFromElement(el: HTMLElement): string | undefined {
       .join('');
   }
   const parent = el.parentElement;
-  if (parent && parent !== document.body) {
+  if (parent && parent !== document.body && parent.id !== 'root' && parent.id !== 'app' && parent.id !== '__next') {
     return inferNameFromElement(parent);
   }
   return undefined;
@@ -176,8 +176,8 @@ function walkFiberForSource(fiber: any): SourceInfo | null {
       break;
     }
 
-    // Walk up the component hierarchy
-    curr = curr._debugOwner || curr.return;
+    // Walk up the component hierarchy (return chain keeps owning component)
+    curr = curr.return || curr._debugOwner;
     depth++;
   }
 
@@ -208,6 +208,47 @@ function walkFiberForSource(fiber: any): SourceInfo | null {
   return null;
 }
 
+
+/**
+ * Nearest real React function/class component that rendered this element.
+ * Walks the fiber `return` chain (not _debugOwner, which jumps to the
+ * component that created the element and can skip the owning component).
+ */
+export function getReactComponentName(el: HTMLElement): string | undefined {
+  try {
+    let domNode: HTMLElement | null = el;
+    let fiber: any = null;
+    while (domNode && domNode !== document.body && !fiber) {
+      const fiberKey = Object.keys(domNode).find(
+        (k) => k.startsWith('__reactFiber$') || k.startsWith('__reactInternalInstance$')
+      );
+      if (fiberKey) fiber = (domNode as unknown as Record<string, any>)[fiberKey];
+      if (!fiber) domNode = domNode.parentElement;
+    }
+    let curr = fiber;
+    let depth = 0;
+    while (curr && depth < 80) {
+      const type = curr.type || curr.elementType;
+      const rawName =
+        (typeof type === 'function' ? type.displayName || type.name : null) ||
+        (typeof type === 'object' && type !== null
+          ? type.displayName || type.name || type.render?.displayName || type.render?.name || type.type?.displayName || type.type?.name
+          : null);
+      if (isCleanComponentName(rawName)) return rawName;
+      curr = curr.return;
+      depth++;
+    }
+  } catch {}
+  return undefined;
+}
+
+function componentNameFromFile(fileName: string): string | undefined {
+  const base = fileName.split(/[\\/]/).pop()?.replace(/\.[a-zA-Z0-9]+$/, '');
+  if (!base || ['index', 'main', 'app', 'page', 'layout', 'root'].includes(base.toLowerCase())) return undefined;
+  if (!/^[A-Z][A-Za-z0-9]*$/.test(base)) return undefined;
+  return base;
+}
+
 /**
  * Extracts source code location from element attributes or React Fiber.
  */
@@ -230,7 +271,7 @@ export function getElementSourceInfo(el: HTMLElement): SourceInfo | null {
     if (match) {
       const [, rawFileName, line, col] = match;
       const fileName = normalizeSourcePath(rawFileName);
-      const rawComp = el.dataset.component || inferNameFromElement(el);
+      const rawComp = getReactComponentName(el) || componentNameFromFile(fileName) || el.dataset.component || inferNameFromElement(el);
       const componentName = isCleanComponentName(rawComp) ? rawComp : undefined;
       const shortFile = fileName.split(/[\\/]/).slice(-2).join('/');
       const lineNum = line ? parseInt(line, 10) : 1;
@@ -446,7 +487,7 @@ export function getComponentHierarchy(el: HTMLElement): BreadcrumbItem[] {
           });
         }
 
-        curr = curr._debugOwner || curr.return;
+        curr = curr.return || curr._debugOwner;
         depth++;
       }
     }
@@ -530,6 +571,7 @@ export function getIDEProtocolUrl(
 function triggerProtocol(url: string) {
   try {
     const a = document.createElement('a');
+    a.setAttribute('data-vite-lens', '');
     a.href = url;
     a.style.display = 'none';
     document.body.appendChild(a);
@@ -606,12 +648,18 @@ export function openInEditor(
 
   if (file && isAbsolutePath(file)) {
     const directProtocolUrl = getIDEProtocolUrl(file, line, col, preferredIDE);
-    triggerProtocol(directProtocolUrl);
-
-    // Also notify ViteLens dev server endpoint in background (if present)
+    // Dev-server endpoint first: it launches the editor directly. Firing the
+    // vscode:// protocol link as well double-opens the editor and, in
+    // Chrome, the external-protocol handoff steals page input (hover and
+    // further Alt+Clicks stop working). Protocol is fallback only, for
+    // pages without the Vite plugin endpoint (extension/runtime use).
     fetch(
       `/__vite_lens__/open-in-editor?file=${encodeURIComponent(file)}&line=${line}&col=${col}&component=${encodeURIComponent(component)}&ide=${preferredIDE}`
-    ).catch(() => {});
+    )
+      .then((r) => {
+        if (!r.ok) triggerProtocol(directProtocolUrl);
+      })
+      .catch(() => triggerProtocol(directProtocolUrl));
 
     const short = file.split(/[\\/]/).pop() || file;
     return {

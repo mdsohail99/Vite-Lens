@@ -1,6 +1,6 @@
 import type { Plugin, HtmlTagDescriptor } from 'vite';
 import { readFileSync, existsSync, readdirSync, statSync } from 'fs';
-import { resolve, dirname, normalize } from 'path';
+import { resolve, dirname, normalize, relative, isAbsolute, sep } from 'path';
 import { fileURLToPath } from 'url';
 import { spawn } from 'child_process';
 
@@ -11,6 +11,8 @@ export type SupportedIDE =
   | 'antigravity'
   | 'cursor'
   | 'windsurf'
+  | 'devin'
+  | 'devin-desktop'
   | 'vscode'
   | 'vscode-insiders'
   | 'vscodium'
@@ -125,7 +127,11 @@ function launchInEditor(filePath: string, line = 1, col = 1, preferredEditor: Su
       args = ['-g', target];
       break;
     case 'windsurf':
-      bin = 'windsurf';
+    case 'devin':
+    case 'devin-desktop':
+      // Windsurf was renamed Devin Desktop; try the requested name first,
+      // then fall back to the other binary (see fallbackBins below).
+      bin = preferredEditor === 'windsurf' ? 'windsurf' : 'devin-desktop';
       args = ['-g', target];
       break;
     case 'vscode-insiders':
@@ -182,29 +188,111 @@ function launchInEditor(filePath: string, line = 1, col = 1, preferredEditor: Su
 
   // Windows binary resolution: try with .cmd on Windows
   const isWin = process.platform === 'win32';
-  const child = spawn(isWin && bin !== 'webstorm' && bin !== 'idea' ? `${bin}.cmd` : bin, args, {
-    shell: false,
-    windowsHide: true,
-    stdio: 'ignore',
-  });
+  const binName = (b: string) =>
+    isWin && b !== 'webstorm' && b !== 'idea' ? `${b}.cmd` : b;
 
-  child.on('error', () => {
-    // If specific bin fails in auto mode, try fallback
-    if (preferredEditor === 'auto') {
-      const fallback = spawn(isWin ? 'cursor.cmd' : 'cursor', ['-g', target], {
-        shell: false,
-        windowsHide: true,
-        stdio: 'ignore',
-      });
-      fallback.on('error', () => {
-        spawn(isWin ? 'code.cmd' : 'code', ['-g', target], {
-          shell: false,
-          windowsHide: true,
-          stdio: 'ignore',
-        });
-      });
-    }
-  });
+  // Fallback chain if the primary binary is not installed.
+  // Windsurf <-> Devin Desktop (renamed product, both names in the wild).
+  const fallbackBins: string[] =
+    preferredEditor === 'windsurf'
+      ? ['devin-desktop']
+      : preferredEditor === 'devin' || preferredEditor === 'devin-desktop'
+        ? ['windsurf']
+        : preferredEditor === 'auto'
+          ? ['cursor', 'code']
+          : [];
+
+  const tryLaunch = (bins: string[]) => {
+    if (bins.length === 0) return;
+    const child = spawn(binName(bins[0]), args, {
+      shell: false,
+      windowsHide: true,
+      stdio: 'ignore',
+    });
+    child.on('error', () => tryLaunch(bins.slice(1)));
+  };
+  tryLaunch([bin, ...fallbackBins]);
+}
+
+
+const KNOWN_EDITORS: SupportedIDE[] = [
+  'auto', 'antigravity', 'cursor', 'windsurf', 'devin', 'devin-desktop',
+  'vscode', 'vscode-insiders', 'vscodium', 'webstorm', 'intellij',
+  'phpstorm', 'pycharm', 'rider', 'goland', 'rubymine', 'zed', 'sublime',
+];
+
+function sanitizeEditor(value: unknown, fallback: SupportedIDE): SupportedIDE {
+  return typeof value === 'string' && (KNOWN_EDITORS as string[]).includes(value)
+    ? (value as SupportedIDE)
+    : fallback;
+}
+
+function hostnameOf(value: string | undefined): string | null {
+  if (!value) return null;
+  try {
+    return new URL(value.includes('://') ? value : `http://${value}`).hostname.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Endpoint guard: the Host header must be a safe (localhost) host, and when
+ * the browser sends Origin/Referer those must be safe too. This stops other
+ * websites / local pages from driving the editor endpoints (DNS-rebinding
+ * and cross-origin drive-by protection).
+ */
+function isSafeRequest(
+  req: { headers: Record<string, string | string[] | undefined> },
+  safeHosts: string[]
+): boolean {
+  const isSafeHost = (h: string | null) =>
+    h !== null &&
+    (safeHosts.includes(h) || h.endsWith('.local') || h.endsWith('.localhost'));
+  const host = hostnameOf(req.headers.host as string | undefined);
+  if (!isSafeHost(host)) return false;
+  for (const header of ['origin', 'referer'] as const) {
+    const value = req.headers[header] as string | undefined;
+    if (value && !isSafeHost(hostnameOf(value))) return false;
+  }
+  return true;
+}
+
+function isInsideRoot(root: string, target: string): boolean {
+  const rel = relative(resolve(root), resolve(target));
+  return rel === '' || (!rel.startsWith('..' + sep) && rel !== '..' && !isAbsolute(rel));
+}
+
+/**
+ * Resolve a requested file to an absolute path INSIDE the project root.
+ * Absolute paths outside the root are rejected (null), unless the same file
+ * can be found inside the project by name.
+ */
+function resolveInsideRoot(root: string, targetFile: string): string | null {
+  const candidate =
+    isAbsolute(targetFile) || /^[a-zA-Z]:[\\/]/.test(targetFile)
+      ? normalize(targetFile)
+      : resolve(root, targetFile);
+  if (isInsideRoot(root, candidate) && existsSync(candidate)) return candidate;
+  const found = findFileInProject(root, targetFile);
+  if (found && isInsideRoot(root, found)) return found;
+  return null;
+}
+
+
+function bootstrapScript(safeHosts: string[]): string {
+  return [
+    '(function(){',
+    `var safe=${JSON.stringify(safeHosts)};`,
+    'var h=location.hostname;',
+    "if(safe.indexOf(h)===-1&&!h.endsWith('.local')&&!h.endsWith('.localhost'))return;",
+    'if(document.querySelector(\'script[src="/__vite_lens__/inspector.js"]\'))return;',
+    "var s=document.createElement('script');",
+    "s.src='/__vite_lens__/inspector.js';",
+    's.defer=true;',
+    'document.head.appendChild(s);',
+    '})();',
+  ].join('');
 }
 
 export function viteLens(options: ViteLensOptions = {}): Plugin {
@@ -221,17 +309,17 @@ export function viteLens(options: ViteLensOptions = {}): Plugin {
   return {
     name: 'vite-lens',
     enforce: 'pre',
+    // Dev only: never run during `vite build`, so nothing (bootstrap script,
+    // source labels, local paths, sourcemaps) can leak into production.
+    apply: 'serve',
 
-    config(userConfig) {
-      if (disabled) return {};
+    config(userConfig, env) {
+      if (disabled || env.command !== 'serve') return {};
       const projectRoot = (userConfig.root || process.cwd()).replace(/\\/g, '/');
       return {
         define: {
           '__VITE_LENS_PROJECT_ROOT__': JSON.stringify(projectRoot),
           'window.__VITE_LENS_PROJECT_ROOT__': JSON.stringify(projectRoot),
-        },
-        build: {
-          sourcemap: userConfig.build?.sourcemap ?? true,
         },
       };
     },
@@ -254,34 +342,46 @@ export function viteLens(options: ViteLensOptions = {}): Plugin {
         }
 
         if (req.url?.startsWith('/__vite_lens__/open-in-editor')) {
+          res.setHeader('Content-Type', 'application/json');
+          if (!isSafeRequest(req, safeHosts)) {
+            res.writeHead(403);
+            res.end(JSON.stringify({ success: false, error: 'Forbidden host/origin' }));
+            return;
+          }
           const urlObj = new URL(req.url, 'http://localhost');
           const file = urlObj.searchParams.get('file');
           const component = urlObj.searchParams.get('component');
           const line = parseInt(urlObj.searchParams.get('line') || '1', 10);
           const col = parseInt(urlObj.searchParams.get('col') || '1', 10);
-          const reqEditor = (urlObj.searchParams.get('ide') as SupportedIDE) || editor;
+          const reqEditor = sanitizeEditor(urlObj.searchParams.get('ide'), editor);
 
           const targetFile = file || (component ? `${component}.tsx` : null);
+          const absolutePath = targetFile
+            ? resolveInsideRoot(server.config.root, targetFile)
+            : null;
 
-          if (targetFile) {
-            let absolutePath =
-              targetFile.startsWith('/') || targetFile.includes(':')
-                ? targetFile
-                : resolve(server.config.root, targetFile);
-
-            if (!existsSync(absolutePath)) {
-              const found = findFileInProject(server.config.root, targetFile);
-              if (found) absolutePath = found;
-            }
-
-            launchInEditor(absolutePath, line, col, reqEditor);
-            res.setHeader('Content-Type', 'application/json');
-            res.end(JSON.stringify({ success: true, file: absolutePath, line, col, ide: reqEditor }));
+          if (!absolutePath) {
+            res.writeHead(403);
+            res.end(
+              JSON.stringify({
+                success: false,
+                error: 'File is outside the project root or not found',
+              })
+            );
             return;
           }
+
+          launchInEditor(absolutePath, line, col, reqEditor);
+          res.end(JSON.stringify({ success: true, file: absolutePath, line, col, ide: reqEditor }));
+          return;
         }
 
         if (req.url?.startsWith('/__vite_lens__/select-directory')) {
+          if (!isSafeRequest(req, safeHosts)) {
+            res.writeHead(403, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ success: false, error: 'Forbidden host/origin' }));
+            return;
+          }
           const isWin = process.platform === 'win32';
           const isMac = process.platform === 'darwin';
 
@@ -324,63 +424,86 @@ export function viteLens(options: ViteLensOptions = {}): Plugin {
       // Register zero-latency Vite HMR WebSocket channel
       if (server.hot) {
         server.hot.on('vite-lens:open', (data: any) => {
-          if (data && data.file) {
-            let absolutePath =
-              data.file.startsWith('/') || data.file.includes(':')
-                ? data.file
-                : resolve(server.config.root, data.file);
-
-            if (!existsSync(absolutePath)) {
-              const found = findFileInProject(server.config.root, data.file);
-              if (found) absolutePath = found;
-            }
-
-            launchInEditor(absolutePath, data.line || 1, data.col || 1, data.ide || editor);
+          if (data && typeof data.file === 'string') {
+            const absolutePath = resolveInsideRoot(server.config.root, data.file);
+            if (!absolutePath) return;
+            launchInEditor(
+              absolutePath,
+              data.line || 1,
+              data.col || 1,
+              sanitizeEditor(data.ide, editor)
+            );
           }
         });
       }
     },
 
-    transform(code, id) {
-      if (disabled) return;
-      if (!id.match(/\.(?:[jt]sx|vue|svelte|astro)$/) || id.includes('node_modules') || id.includes('?vue&type=style')) {
-        return;
-      }
-
-      const cleanId = id.replace(/\\/g, '/').split('?')[0];
-
-      // Fast binary search line offsets for exact line and column calculation
-      const lineOffsets: number[] = [0];
-      for (let i = 0; i < code.length; i++) {
-        if (code[i] === '\n') {
-          lineOffsets.push(i + 1);
+    // Hook-level order 'pre' runs before other pre plugins (e.g.
+    // @vitejs/plugin-react, whose refresh wrapper prepends lines), so
+    // line numbers are taken from the original source regardless of the
+    // order plugins are listed in vite.config.
+    transform: {
+      order: 'pre',
+      handler(code, id) {
+        if (disabled) return;
+        if (
+          !id.match(/\.(?:[jt]sx|vue|svelte|astro)(?:\?|$)/) ||
+          id.includes('node_modules') ||
+          id.includes('?vue&type=style')
+        ) {
+          return;
         }
-      }
 
-      function getLineCol(offset: number): { line: number; col: number } {
-        let low = 0;
-        let high = lineOffsets.length - 1;
-        while (low <= high) {
-          const mid = (low + high) >> 1;
-          if (lineOffsets[mid] <= offset) {
-            low = mid + 1;
-          } else {
-            high = mid - 1;
+        const cleanId = id.replace(/\\/g, '/').split('?')[0];
+        const isAstro = cleanId.endsWith('.astro');
+
+        // Astro frontmatter (--- ... ---) is server code, not markup:
+        // never label tags inside it.
+        let markupStart = 0;
+        if (isAstro && code.startsWith('---')) {
+          const close = code.indexOf('\n---', 3);
+          if (close !== -1) markupStart = code.indexOf('\n', close + 1) + 1;
+        }
+
+        const lineOffsets: number[] = [0];
+        for (let i = 0; i < code.length; i++) {
+          if (code[i] === '\n') lineOffsets.push(i + 1);
+        }
+        function getLineCol(offset: number): { line: number; col: number } {
+          let low = 0;
+          let high = lineOffsets.length - 1;
+          while (low <= high) {
+            const mid = (low + high) >> 1;
+            if (lineOffsets[mid] <= offset) low = mid + 1;
+            else high = mid - 1;
           }
+          return { line: high + 1, col: offset - lineOffsets[high] + 1 };
         }
-        const line = high + 1;
-        const col = offset - lineOffsets[high] + 1;
-        return { line, col };
-      }
 
-      const tagged = code.replace(
-        /(^|[^/\\a-zA-Z0-9_$-])<([a-zA-Z0-9_$-]+)(\s+|>)/g,
-        (match, prefix, tag, rest, offset) => {
+        // Opening tags only. The lookbehind (not consuming a prefix char)
+        // means adjacent tags (<main><h1>) are all matched, and generics
+        // (useState<string>) are not, because they follow an identifier.
+        // The lookahead requires '>', '/>', or whitespace + an attribute /
+        // spread, so comparisons (a < b > c) and self-closing tags
+        // (<br/>, <App/>, <input ... />) are handled correctly.
+        const tagRe =
+          /(?<![/-])<([A-Za-z][\w$-]*(?:\.[A-Za-z][\w$-]*)?)(?=>|\/>|\s+\/>|\s+(?:[A-Za-z_:{@#]|\.\.\.))/g;
+        const HTML_TAGS = new Set(
+          ('a abbr address area article aside audio b base bdi bdo blockquote body br button ' +
+            'canvas caption cite code col colgroup data datalist dd del details dfn dialog div dl dt ' +
+            'em embed fieldset figcaption figure footer form h1 h2 h3 h4 h5 h6 head header hgroup hr ' +
+            'html i iframe img input ins kbd label legend li link main map mark menu meta meter nav ' +
+            'noscript object ol optgroup option output p picture portal pre progress q rp rt ruby s ' +
+            'samp search section select slot small source span strong sub summary sup table tbody td ' +
+            'template textarea tfoot th thead time title tr track u ul var video wbr svg path circle ' +
+            'rect line polyline polygon ellipse g defs use symbol text').split(' ')
+        );
+
+        const tagged = code.replace(tagRe, (match, tag: string, offset: number) => {
+          if (offset < markupStart) return match;
           if (
-            prefix === '/' ||
-            prefix === '\\' ||
-            tag.startsWith('Fragment') ||
-            tag.startsWith('React.Fragment') ||
+            tag === 'Fragment' ||
+            tag === 'React.Fragment' ||
             tag.startsWith('_') ||
             tag === 'template' ||
             tag === 'script' ||
@@ -388,46 +511,55 @@ export function viteLens(options: ViteLensOptions = {}): Plugin {
           ) {
             return match;
           }
-
-          // Check if on a line with single-line comment before tag
+          // Generics (useState<string>(...)) follow an identifier directly.
+          // Real markup can too (text<br />, Hello<App/>), so allow known
+          // HTML tags and self-closing tags there, block the rest.
+          const prevChar = offset > 0 ? code[offset - 1] : '';
+          if (/[\w$-]/.test(prevChar)) {
+            const afterTag = code.slice(offset + match.length);
+            const selfClosing = /^\s[^>]*\/>/.test(afterTag) || afterTag.startsWith('/>');
+            if (!HTML_TAGS.has(tag) && !selfClosing) return match;
+            // <Tag>( right after an identifier is a generic call, not JSX.
+            if (afterTag.startsWith('>(')) return match;
+          }
+          // Skip tags on a line after a // comment, or inside a /* */ block.
           const lineStart = code.lastIndexOf('\n', offset);
           const currentLine = code.slice(lineStart === -1 ? 0 : lineStart, offset);
-          if (currentLine.includes('//')) {
+          if (currentLine.includes('//')) return match;
+          const blockOpen = code.lastIndexOf('/*', offset);
+          if (blockOpen !== -1 && code.lastIndexOf('*/', offset) < blockOpen) return match;
+          // Already labelled (re-transform / compiled output): leave as-is.
+          const tagEnd = code.indexOf('>', offset);
+          if (tagEnd !== -1 && code.slice(offset, tagEnd).includes('data-lens-source')) {
             return match;
           }
+          const { line, col } = getLineCol(offset);
+          return `<${tag} data-lens-source="${cleanId}:${line}:${col}"`;
+        });
 
-          const { line, col } = getLineCol(offset + prefix.length);
-          return `${prefix}<${tag} data-lens-source="${cleanId}:${line}:${col}"${rest}`;
+        if (!isAstro) {
+          return { code: tagged, map: null };
         }
-      );
 
-      return {
-        code: tagged,
-        map: null,
-      };
+        // Astro does not run transformIndexHtml for pages, so inject the
+        // inspector bootstrap directly into page markup. The bootstrap is
+        // idempotent (checks for an existing script element), so component
+        // files including it too is harmless. Dev only via apply:'serve'.
+        const bootstrap = `<script data-vite-lens-bootstrap>${bootstrapScript(safeHosts)}</script>`;
+        const withBootstrap = tagged.includes('</body>')
+          ? tagged.replace('</body>', `${bootstrap}</body>`)
+          : tagged + bootstrap;
+        return { code: withBootstrap, map: null };
+      },
     },
 
     transformIndexHtml(): HtmlTagDescriptor[] {
       if (disabled) return [];
-
-      const safeHostsJson = JSON.stringify(safeHosts);
-      const bootstrap = [
-        '(function(){',
-        `var safe=${safeHostsJson};`,
-        'var h=location.hostname;',
-        "if(safe.indexOf(h)===-1&&!h.endsWith('.local')&&!h.endsWith('.localhost'))return;",
-        "var s=document.createElement('script');",
-        "s.src='/__vite_lens__/inspector.js';",
-        's.defer=true;',
-        'document.head.appendChild(s);',
-        '})();',
-      ].join('');
-
       return [
         {
           tag: 'script',
           attrs: { type: 'text/javascript', 'data-vite-lens-bootstrap': '' },
-          children: bootstrap,
+          children: bootstrapScript(safeHosts),
           injectTo: 'body',
         },
       ];
