@@ -1,5 +1,5 @@
 // Shared helpers for Vite-Lens portable tests. Node built-ins + installed deps only.
-import { mkdtempSync, mkdirSync, writeFileSync, chmodSync, readFileSync, existsSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, chmodSync, readFileSync, existsSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname, delimiter } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -36,7 +36,10 @@ export function extractTags(code) {
 }
 
 export function makeTempDir(prefix = 'vite-lens-test-') {
-  return mkdtempSync(join(tmpdir(), prefix));
+  // Canonicalise: on Windows tmpdir() can be an 8.3 short path
+  // (C:\Users\RUNNER~1\...) while the plugin resolves real paths
+  // (C:\Users\runneradmin\...), which broke editor-command assertions.
+  return realpathSync(mkdtempSync(join(tmpdir(), prefix)));
 }
 
 /** Minimal React-free Vite fixture app (plain JS entry) using the built plugin. */
