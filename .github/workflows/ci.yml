@@ -30,9 +30,18 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      # The fixture tests run against the Vite version in the matrix.
+      # Build with the locked toolchain first: the build config targets
+      # current Vite/Rolldown and does not run on older Vite majors.
+      - name: Build
+        run: npm run build
+
+      - name: Typecheck
+        run: npx tsc --noEmit
+
+      # The fixture tests then run against the Vite version in the matrix.
       # plugin-react majors track Vite majors; pick the matching one.
       - name: Install Vite ${{ matrix.vite }} for fixture tests
+        shell: bash
         run: |
           case "${{ matrix.vite }}" in
             5) npm install --no-save vite@5 @vitejs/plugin-react@4 ;;
@@ -41,11 +50,6 @@ jobs:
             8) npm install --no-save vite@8 @vitejs/plugin-react@6 ;;
           esac
 
-      - name: Build
-        run: npm run build
-
-      - name: Typecheck
-        run: npx tsc --noEmit
-
       - name: Test
+        shell: bash
         run: node --test tests/*.test.mjs
