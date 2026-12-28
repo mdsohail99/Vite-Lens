@@ -4,10 +4,10 @@ All notable changes to Vite-Lens are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning follows [Semantic Versioning](https://semver.org/).
 
-## [0.3.0] — Unreleased
+## [0.3.0] — 2026-12-28
 
 Full-fix release: every problem found in the 2026-12-28 audit of 0.2.0,
-verified against a complex multi-component page (147/150 elements mapped to
+verified against a complex multi-component page (150/150 elements mapped to
 the exact source file, line and column), real framework apps, and real
 editor installs.
 
@@ -32,6 +32,16 @@ editor installs.
   `cy.get('main > button["Click me"]')`.
 - **Windsurf renamed**: Windsurf is now Devin Desktop; the launcher falls
   back to the `devin-desktop` binary and the docs use the new name.
+- **Windows editor launching**: newer Node refuses to spawn `.cmd` editor
+  shims directly (CVE-2024-27980 hardening); the launcher now verifies the
+  editor exists on PATH and launches it through `cmd.exe` with quoted
+  arguments, so Alt+Click works on Windows again.
+- **Comment detection**: URLs (`https://…`) and globs inside strings no
+  longer hide real tags after them.
+- **Path containment hardening**: symlink-aware project-root checks;
+  absolute paths outside the project are rejected outright, and the
+  inspector no longer falls back to a protocol link when the endpoint
+  explicitly rejects a request.
 - **CJS build on Vite 8**: `dist/plugin.cjs` works again (Rolldown emptied
   `import.meta.url` in CJS output; the build now shims it per format).
 
@@ -45,7 +55,8 @@ editor installs.
 - **Dependencies updated**: Vite 6.4 → 8.4, @vitejs/plugin-react 4.7 → 6.4,
   TypeScript 5.9 → 7.1, @types/node 22 → 26, React 19.2 → 19.3. The peer
   range stays `vite >=5`; Vite 5, 6, 7 and 8 are all verified.
-- **Node engines**: `engines.node >=18` declared.
+- **Node engines (breaking)**: `engines.node >=20.19.0` declared,
+  matching current Vite. Node 18 is no longer supported.
 - **Extension permissions narrowed**: host access is localhost-only by
   default (`localhost`, `127.0.0.1`, `[::1]`, `*.localhost`, `*.local`).
   All-websites mode is now an optional permission requested from the popup
@@ -54,10 +65,14 @@ editor installs.
   was stuck at 0.1.0).
 - **Docs honesty**: compatibility matrix lists only verified framework
   versions as verified, bundler range corrected to Vite 5–8, extension
-  permission description corrected. Astro support status is called out
-  explicitly (broken in 0.2.0; see README note).
+  permission description corrected.
 
 ### Added
+
+- **Astro support**: the inspector bootstrap is injected into Astro pages
+  and element labels carry true `.astro` source lines (broken in 0.2.0).
+- **CI matrix**: GitHub Actions runs build, typecheck and the full test
+  suite on Ubuntu with Node 20/22/24 × Vite 5/6/7/8, plus a Windows job.
 
 - Portable automated test suite and CI (replacing the single
   Windows-only `test:ide` script): transform/tagging tests, complex-page
