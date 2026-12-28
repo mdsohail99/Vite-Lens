@@ -25,7 +25,7 @@ import {
   IDE_LIST,
 } from './sourceLocator';
 import { ComponentBreadcrumb, BreadcrumbItem } from './ComponentBreadcrumb';
-import { initSourceMapScanner } from './sourceMapScanner';
+import { initSourceMapScanner, lookupComponentDiskPath, findLineInSource } from './sourceMapScanner';
 import {
   RecordedStep,
   exportToPlaywright,
@@ -43,6 +43,29 @@ interface Highlight {
 }
 
 export type ThemeMode = 'system' | 'light' | 'dark';
+
+/**
+ * Resolves the best copyable path for a selected element: a real source file
+ * path when known, otherwise falling back to the DOM selector.
+ */
+function getCopyTarget(i: Highlight): string {
+  if (i.source?.fullPath) return i.source.fullPath;
+  if (i.source?.fileName) return `${i.source.fileName}:${i.source.lineNumber || 1}`;
+  // Only trust component names from a real source (fiber/Vue/Svelte);
+  // class-inferred names like "MinW0" are noise — keep the DOM selector instead.
+  const comp = i.source?.componentName;
+  if (comp && !i.source?.inferred) {
+    const resolved = lookupComponentDiskPath(comp);
+    if (resolved) {
+      // React 19 fibers carry no _debugSource, so derive the line from the
+      // element's visible text inside the original file (sourcemap content).
+      const line = findLineInSource(resolved, i.text);
+      return `${resolved}:${line || 1}`;
+    }
+  }
+  // No resolvable file: the DOM selector is the only honest output.
+  return i.path;
+}
 
 // ── Micro SVG Icons (Zero Emoji / Precision Vector) ─────────────────────────
 const IconLens = ({ size = 22, color = '#60a5fa' }: { size?: number; color?: string }) => (
@@ -1031,7 +1054,7 @@ export default function ViteLens() {
           <button
             onClick={(e) => {
               e.stopPropagation();
-              const paths = multiSelect.map((i) => i.source?.fullPath || (i.source?.fileName ? `${i.source.fileName}:${i.source.lineNumber || 1}` : i.path)).join('\n');
+              const paths = multiSelect.map((i) => getCopyTarget(i)).join('\n');
               navigator.clipboard.writeText(paths);
               flashToast('Copied full source paths');
             }}
@@ -1044,12 +1067,17 @@ export default function ViteLens() {
             onClick={(e) => {
               e.stopPropagation();
               const json = JSON.stringify(
-                multiSelect.map((i) => ({
-                  component: i.source?.componentName ? `<${i.source.componentName} />` : undefined,
-                  sourceLocation: i.source?.fullPath || (i.source?.fileName ? `${i.source.fileName}:${i.source.lineNumber || 1}` : undefined),
-                  domSelector: i.path,
-                  text: i.text ? i.text.trim() : undefined,
-                })),
+                multiSelect.map((i) => {
+                  const resolved = getCopyTarget(i);
+                  const isFile = resolved !== i.path;
+                  const comp = i.source?.componentName;
+                  return {
+                    component: isFile && comp && !i.source?.inferred ? `<${comp} />` : undefined,
+                    sourceLocation: isFile ? resolved : undefined,
+                    domSelector: i.path,
+                    text: i.text ? i.text.trim() : undefined,
+                  };
+                }),
                 null,
                 2
               );

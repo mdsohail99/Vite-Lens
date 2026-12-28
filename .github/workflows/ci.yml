@@ -7,13 +7,18 @@ on:
 
 jobs:
   build-and-test:
-    name: Node ${{ matrix.node }} / Vite ${{ matrix.vite }}
-    runs-on: ubuntu-latest
+    name: ${{ matrix.os }} / Node ${{ matrix.node }} / Vite ${{ matrix.vite }}
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        node: [20, 22]
+        os: [ubuntu-latest]
+        node: [20, 22, 24]
         vite: [5, 6, 7, 8]
+        include:
+          - os: windows-latest
+            node: 22
+            vite: 8
     steps:
       - uses: actions/checkout@v4
 

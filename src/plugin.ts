@@ -1,6 +1,6 @@
 import type { Plugin, HtmlTagDescriptor } from 'vite';
-import { readFileSync, existsSync, readdirSync, statSync } from 'fs';
-import { resolve, dirname, normalize, relative, isAbsolute, sep } from 'path';
+import { readFileSync, existsSync, readdirSync, statSync, realpathSync } from 'fs';
+import { resolve, dirname, normalize, relative, isAbsolute, sep, delimiter } from 'path';
 import { fileURLToPath } from 'url';
 import { spawn } from 'child_process';
 
@@ -32,7 +32,7 @@ export interface ViteLensOptions {
   disabled?: boolean;
 }
 
-const DEFAULT_SAFE_HOSTS = ['localhost', '127.0.0.1', '::1'];
+const DEFAULT_SAFE_HOSTS = ['localhost', '127.0.0.1', '::1', '[::1]'];
 
 function findFileInProject(root: string, fileName: string): string | null {
   // Prevent path traversal attacks
@@ -191,6 +191,16 @@ function launchInEditor(filePath: string, line = 1, col = 1, preferredEditor: Su
   const binName = (b: string) =>
     isWin && b !== 'webstorm' && b !== 'idea' ? `${b}.cmd` : b;
 
+  const findOnPath = (cmd: string): string | null => {
+    const pathEnv = process.env.PATH || '';
+    for (const dir of pathEnv.split(delimiter)) {
+      if (!dir) continue;
+      const candidate = resolve(dir, cmd);
+      if (existsSync(candidate)) return candidate;
+    }
+    return null;
+  };
+
   // Fallback chain if the primary binary is not installed.
   // Windsurf <-> Devin Desktop (renamed product, both names in the wild).
   const fallbackBins: string[] =
@@ -199,17 +209,46 @@ function launchInEditor(filePath: string, line = 1, col = 1, preferredEditor: Su
       : preferredEditor === 'devin' || preferredEditor === 'devin-desktop'
         ? ['windsurf']
         : preferredEditor === 'auto'
-          ? ['cursor', 'code']
+          ? ['cursor']
           : [];
+
+  const winArg = (a: string) => `"${a.replace(/["\r\n]/g, '')}"`;
 
   const tryLaunch = (bins: string[]) => {
     if (bins.length === 0) return;
-    const child = spawn(binName(bins[0]), args, {
-      shell: false,
-      windowsHide: true,
-      stdio: 'ignore',
-    });
-    child.on('error', () => tryLaunch(bins.slice(1)));
+    const cmd = binName(bins[0]);
+    try {
+      let child;
+      if (isWin && cmd.toLowerCase().endsWith('.cmd')) {
+        // Node >=18.20/20.12/22+ throws EINVAL when spawning .cmd with shell:false (CVE-2024-27980).
+        // Verify it exists on PATH first so missing binaries advance to fallbackBins.
+        const fullCmd = findOnPath(cmd);
+        if (!fullCmd) {
+          tryLaunch(bins.slice(1));
+          return;
+        }
+        const comSpec = process.env.ComSpec || 'cmd.exe';
+        child = spawn(
+          comSpec,
+          ['/d', '/s', '/c', `"${winArg(fullCmd)} ${args.map(winArg).join(' ')}"`],
+          {
+            shell: false,
+            windowsHide: true,
+            windowsVerbatimArguments: true,
+            stdio: 'ignore',
+          }
+        );
+      } else {
+        child = spawn(cmd, args, {
+          shell: false,
+          windowsHide: true,
+          stdio: 'ignore',
+        });
+      }
+      child.on('error', () => tryLaunch(bins.slice(1)));
+    } catch {
+      tryLaunch(bins.slice(1));
+    }
   };
   tryLaunch([bin, ...fallbackBins]);
 }
@@ -259,21 +298,30 @@ function isSafeRequest(
 }
 
 function isInsideRoot(root: string, target: string): boolean {
-  const rel = relative(resolve(root), resolve(target));
+  const safeReal = (p: string) => {
+    const abs = resolve(p);
+    try {
+      return existsSync(abs) ? realpathSync(abs) : abs;
+    } catch {
+      return abs;
+    }
+  };
+  const rel = relative(safeReal(root), safeReal(target));
   return rel === '' || (!rel.startsWith('..' + sep) && rel !== '..' && !isAbsolute(rel));
 }
 
 /**
  * Resolve a requested file to an absolute path INSIDE the project root.
- * Absolute paths outside the root are rejected (null), unless the same file
- * can be found inside the project by name.
+ * Explicit absolute or traversal paths outside the root are rejected (null).
  */
 function resolveInsideRoot(root: string, targetFile: string): string | null {
-  const candidate =
-    isAbsolute(targetFile) || /^[a-zA-Z]:[\\/]/.test(targetFile)
-      ? normalize(targetFile)
-      : resolve(root, targetFile);
-  if (isInsideRoot(root, candidate) && existsSync(candidate)) return candidate;
+  const isAbsTarget = isAbsolute(targetFile) || /^[a-zA-Z]:[\\/]/.test(targetFile);
+  const candidate = isAbsTarget ? normalize(targetFile) : resolve(root, targetFile);
+  if (isInsideRoot(root, candidate)) {
+    if (existsSync(candidate)) return candidate;
+  } else {
+    return null;
+  }
   const found = findFileInProject(root, targetFile);
   if (found && isInsideRoot(root, found)) return found;
   return null;
@@ -499,6 +547,49 @@ export function viteLens(options: ViteLensOptions = {}): Plugin {
             'rect line polyline polygon ellipse g defs use symbol text').split(' ')
         );
 
+        // Single-pass comment ranges so URLs ("https://...") and globs
+        // ("image/*") inside quoted strings never hide real JSX tags.
+        const commentRanges: Array<[number, number]> = [];
+        let quote: string | null = null;
+        for (let i = markupStart; i < code.length; i++) {
+          const ch = code[i];
+          const next = code[i + 1];
+          if (quote) {
+            if (ch === '\\') { i++; continue; }
+            if (ch === quote || ch === '\n') quote = null;
+            continue;
+          }
+          if (ch === '/' && next === '/') {
+            const end = code.indexOf('\n', i + 2);
+            const stop = end === -1 ? code.length : end;
+            commentRanges.push([i, stop]);
+            i = stop;
+            continue;
+          }
+          if (ch === '/' && next === '*') {
+            const end = code.indexOf('*/', i + 2);
+            const stop = end === -1 ? code.length : end + 2;
+            commentRanges.push([i, stop]);
+            i = stop - 1;
+            continue;
+          }
+          if (ch === '"' || (ch === "'" && !(/\w/.test(code[i - 1] || '') && /\w/.test(next || '')))) {
+            quote = ch;
+          }
+        }
+        const isInComment = (offset: number): boolean => {
+          let low = 0;
+          let high = commentRanges.length - 1;
+          while (low <= high) {
+            const mid = (low + high) >> 1;
+            const [s, e] = commentRanges[mid];
+            if (offset < s) high = mid - 1;
+            else if (offset >= e) low = mid + 1;
+            else return true;
+          }
+          return false;
+        };
+
         const tagged = code.replace(tagRe, (match, tag: string, offset: number) => {
           if (offset < markupStart) return match;
           if (
@@ -522,12 +613,7 @@ export function viteLens(options: ViteLensOptions = {}): Plugin {
             // <Tag>( right after an identifier is a generic call, not JSX.
             if (afterTag.startsWith('>(')) return match;
           }
-          // Skip tags on a line after a // comment, or inside a /* */ block.
-          const lineStart = code.lastIndexOf('\n', offset);
-          const currentLine = code.slice(lineStart === -1 ? 0 : lineStart, offset);
-          if (currentLine.includes('//')) return match;
-          const blockOpen = code.lastIndexOf('/*', offset);
-          if (blockOpen !== -1 && code.lastIndexOf('*/', offset) < blockOpen) return match;
+          if (isInComment(offset)) return match;
           // Already labelled (re-transform / compiled output): leave as-is.
           const tagEnd = code.indexOf('>', offset);
           if (tagEnd !== -1 && code.slice(offset, tagEnd).includes('data-lens-source')) {
@@ -537,19 +623,14 @@ export function viteLens(options: ViteLensOptions = {}): Plugin {
           return `<${tag} data-lens-source="${cleanId}:${line}:${col}"`;
         });
 
-        if (!isAstro) {
+        if (!isAstro || !tagged.includes('</body>')) {
           return { code: tagged, map: null };
         }
 
         // Astro does not run transformIndexHtml for pages, so inject the
-        // inspector bootstrap directly into page markup. The bootstrap is
-        // idempotent (checks for an existing script element), so component
-        // files including it too is harmless. Dev only via apply:'serve'.
-        const bootstrap = `<script data-vite-lens-bootstrap>${bootstrapScript(safeHosts)}</script>`;
-        const withBootstrap = tagged.includes('</body>')
-          ? tagged.replace('</body>', `${bootstrap}</body>`)
-          : tagged + bootstrap;
-        return { code: withBootstrap, map: null };
+        // inspector bootstrap only into document/layout files that have </body>.
+        const bootstrap = `<script is:inline data-vite-lens-bootstrap>${bootstrapScript(safeHosts)}</script>`;
+        return { code: tagged.replace('</body>', `${bootstrap}</body>`), map: null };
       },
     },
 

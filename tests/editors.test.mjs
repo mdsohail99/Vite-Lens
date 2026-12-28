@@ -1,6 +1,6 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { join } from 'node:path';
+import { join, delimiter } from 'node:path';
 import { makeFixtureApp, makeFakeEditors, startDevServer, waitFor } from './helpers.mjs';
 
 // Expected command shape per editor id, for file src/App.jsx line 3 col 24.
@@ -25,8 +25,11 @@ const ALL_BINS = ['code', 'cursor', 'windsurf', 'devin-desktop', 'antigravity-id
 
 let fixture, fake, server, base;
 const originalPath = process.env.PATH;
+const originalLocalAppData = process.env.LOCALAPPDATA;
 
 before(async () => {
+  // Prevent the antigravity test from launching a real local IDE install.
+  delete process.env.LOCALAPPDATA;
   fixture = makeFixtureApp();
   fake = makeFakeEditors();
   fake.install(ALL_BINS);
@@ -36,6 +39,8 @@ before(async () => {
 
 after(async () => {
   process.env.PATH = originalPath;
+  if (originalLocalAppData === undefined) delete process.env.LOCALAPPDATA;
+  else process.env.LOCALAPPDATA = originalLocalAppData;
   await server?.close();
 });
 
@@ -47,8 +52,16 @@ async function openInEditor(ide) {
   return lines ?? [];
 }
 
+const isWin = process.platform === 'win32';
+const pathForOnly = (dir) => isWin ? dir : `${dir}${delimiter}/usr/bin${delimiter}/bin`;
+
 for (const [ide, expected] of CASES) {
-  test(`editor command: ${ide}`, async () => {
+  test(`editor command: ${ide}`, async (t) => {
+    // On Windows, src/plugin.ts intentionally spawns webstorm/idea without .cmd.
+    if (isWin && (ide === 'webstorm' || ide === 'intellij')) {
+      t.skip(`${ide} does not use a .cmd shim in src/plugin.ts on Windows`);
+      return;
+    }
     const lines = await openInEditor(ide);
     const want = expected.replace('{file}', join(fixture.root, 'src', 'App.jsx'));
     assert.deepEqual(lines, [want]);
@@ -59,13 +72,14 @@ test('windsurf falls back to devin-desktop when windsurf binary is missing', asy
   // Fresh fake dir with ONLY devin-desktop installed.
   const only = makeFakeEditors();
   only.install(['devin-desktop']);
-  process.env.PATH = `${only.dir}:/usr/bin:/bin`;
+  process.env.PATH = pathForOnly(only.dir);
   try {
     const res = await fetch(`${base}/__vite_lens__/open-in-editor?file=src/App.jsx&line=3&col=24&ide=windsurf`);
     assert.equal(res.status, 200);
     const lines = await waitFor(() => (only.read().length ? only.read() : null));
     assert.deepEqual(lines, [`devin-desktop -g ${join(fixture.root, 'src', 'App.jsx')}:3:24`]);
   } finally {
+    process.env.PATH = originalPath;
     fake.use();
   }
 });
@@ -73,13 +87,14 @@ test('windsurf falls back to devin-desktop when windsurf binary is missing', asy
 test('devin-desktop falls back to windsurf when devin-desktop binary is missing', async () => {
   const only = makeFakeEditors();
   only.install(['windsurf']);
-  process.env.PATH = `${only.dir}:/usr/bin:/bin`;
+  process.env.PATH = pathForOnly(only.dir);
   try {
     const res = await fetch(`${base}/__vite_lens__/open-in-editor?file=src/App.jsx&line=3&col=24&ide=devin-desktop`);
     assert.equal(res.status, 200);
     const lines = await waitFor(() => (only.read().length ? only.read() : null));
     assert.deepEqual(lines, [`windsurf -g ${join(fixture.root, 'src', 'App.jsx')}:3:24`]);
   } finally {
+    process.env.PATH = originalPath;
     fake.use();
   }
 });

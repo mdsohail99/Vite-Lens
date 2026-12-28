@@ -1,15 +1,15 @@
 // Shared helpers for Vite-Lens portable tests. Node built-ins + installed deps only.
 import { mkdtempSync, mkdirSync, writeFileSync, chmodSync, readFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join, dirname, delimiter } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 export const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const pluginPath = join(repoRoot, 'dist', 'plugin.js');
 export const cliPath = join(repoRoot, 'dist', 'cli.js');
 
 export function loadPlugin() {
-  return import(pluginPath);
+  return import(pathToFileURL(pluginPath).href);
 }
 
 /** Normalise a Vite plugin hook that may be a function or { handler }. */
@@ -86,15 +86,28 @@ export function makeFakeEditors() {
   const dir = makeTempDir('vite-lens-fake-editors-');
   const log = join(dir, 'calls.log');
   writeFileSync(log, '');
+  const isWin = process.platform === 'win32';
+  const loggerScript = join(dir, '_log.mjs');
+  if (isWin) {
+    writeFileSync(
+      loggerScript,
+      `import { appendFileSync } from 'node:fs';\nconst [name, ...args] = process.argv.slice(2);\nappendFileSync(${JSON.stringify(log)}, name + (args.length ? ' ' + args.join(' ') : '') + '\\n');\n`,
+    );
+  }
   const install = (names) => {
     for (const name of names) {
-      const script = join(dir, name);
-      writeFileSync(script, `#!/bin/sh\necho "${name} $@" >> ${JSON.stringify(log)}\n`);
-      chmodSync(script, 0o755);
+      if (isWin) {
+        const script = join(dir, `${name}.cmd`);
+        writeFileSync(script, `@echo off\r\n"${process.execPath}" "${loggerScript}" ${name} %*\r\n`);
+      } else {
+        const script = join(dir, name);
+        writeFileSync(script, `#!/bin/sh\necho "${name} $@" >> ${JSON.stringify(log)}\n`);
+        chmodSync(script, 0o755);
+      }
     }
   };
-  const use = () => { process.env.PATH = `${dir}:${process.env.PATH}`; };
-  const read = () => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').filter(Boolean) : []);
+  const use = () => { process.env.PATH = `${dir}${delimiter}${process.env.PATH}`; };
+  const read = () => (existsSync(log) ? readFileSync(log, 'utf8').trim().split(/\r?\n/).filter(Boolean) : []);
   const clear = () => writeFileSync(log, '');
   return { dir, log, install, use, read, clear };
 }

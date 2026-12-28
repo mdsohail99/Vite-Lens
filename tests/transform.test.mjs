@@ -96,3 +96,36 @@ test('node_modules and non-component files are skipped', () => {
   assert.equal(extractTags(transformCode(viteLens, code, '/project/node_modules/pkg/App.tsx')).length, 0);
   assert.equal(extractTags(transformCode(viteLens, code, '/project/src/util.ts')).length, 0);
 });
+
+test('URLs and globs in quoted attributes do not swallow tags', () => {
+  const code = [
+    'export default function App() {',
+    '  return (',
+    '    <main>',
+    '      <a href="https://example.com"><span>Link</span></a>',
+    '      <input type="file" accept="image/*" />',
+    '      <div>After glob</div>',
+    '      <p>Today\'s patients</p> // <b>commented</b>',
+    '      /* <section>block commented</section> */',
+    '      <footer>End</footer>',
+    '    </main>',
+    '  );',
+    '}',
+  ].join('\n');
+  const tags = extractTags(transformCode(viteLens, code, ID));
+  assert.deepEqual(
+    tags.map((t) => t.tag),
+    ['main', 'a', 'span', 'input', 'div', 'p', 'footer'],
+  );
+});
+
+test('astro bootstrap only injected into documents with </body> and marked is:inline', () => {
+  const component = '---\nconst title = "Hi";\n---\n<div class="card"><h1>{title}</h1></div>\n';
+  const compOut = transformCode(viteLens, component, '/project/src/components/Card.astro');
+  assert.ok(!compOut.includes('data-vite-lens-bootstrap'), 'child Astro component must not get bootstrap script');
+  assert.deepEqual(extractTags(compOut).map((t) => t.tag), ['div', 'h1']);
+
+  const layout = '---\n---\n<html><body><main>Hi</main></body></html>\n';
+  const layoutOut = transformCode(viteLens, layout, '/project/src/layouts/Layout.astro');
+  assert.match(layoutOut, /<script is:inline data-vite-lens-bootstrap>/);
+});

@@ -8,6 +8,10 @@
  */
 
 (function () {
+  // Prevent duplicate listeners when both static localhost and dynamic all-sites scripts run.
+  if (window.__VITE_LENS_CONTENT_SCRIPT_LOADED) return;
+  window.__VITE_LENS_CONTENT_SCRIPT_LOADED = true;
+
   const SCRIPT_ID = 'vite-lens-extension-script';
 
   function isLocalhost(host) {

@@ -69,22 +69,23 @@ export function getPlaywrightLocator(path: string, text?: string, method?: strin
   if (method === 'fill' && ph) {
     return `page.getByPlaceholder('${escapeStr(ph[1].replace(/\\'/g, "'"))}')`;
   }
+  const leaf = sanitizeSelector(path).split(' > ').pop() || sanitizeSelector(path);
+  const leafTag = leaf.match(/^([a-z][a-z0-9-]*)/i)?.[1]?.toLowerCase() || '';
   if (text && text.length > 0 && text.length < 40) {
     const escaped = escapeStr(text);
-    if (path.includes('button')) {
+    if (leafTag === 'button') {
       return `page.getByRole('button', { name: '${escaped}' })`;
     }
-    if (path.includes('a[') || path.startsWith('a')) {
+    if (leafTag === 'a') {
       return `page.getByRole('link', { name: '${escaped}' })`;
     }
-    if (path.includes('h1') || path.includes('h2') || path.includes('h3')) {
+    if (leafTag === 'h1' || leafTag === 'h2' || leafTag === 'h3') {
       return `page.getByRole('heading', { name: '${escaped}' })`;
     }
   }
 
   if (text && text.length < 30) {
-    const leaf = path.split(' > ').pop() || path;
-    return `page.locator('${escapeStr(sanitizeSelector(leaf))}').filter({ hasText: '${escapeStr(text)}' })`;
+    return `page.locator('${escapeStr(leaf)}').filter({ hasText: '${escapeStr(text)}' })`;
   }
 
   return `page.locator('${escapeStr(sanitizeSelector(path))}')`;

@@ -24,9 +24,6 @@ function makeConfig(format: 'es' | 'cjs'): UserConfig {
           }
         : {}),
     },
-    esbuild: {
-      legalComments: 'none',
-    },
     build: {
       lib: {
         entry: {
@@ -57,7 +54,6 @@ function makeConfig(format: 'es' | 'cjs'): UserConfig {
         ],
         output: {
           exports: 'named',
-          compact: true,
         },
       },
       // true = Vite's default minifier (esbuild on Vite <=7, oxc on Vite 8;

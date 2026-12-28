@@ -8,6 +8,8 @@ import { normalizeSourcePath, isAbsolutePath } from './sourceLocator';
 
 // In-memory index of component names to full local disk paths
 const componentIndex = new Map<string, string>();
+// Index of source file paths to their original text (from sourcemap sourcesContent)
+const sourceContentIndex = new Map<string, string>();
 const scannedUrls = new Set<string>();
 const scriptContentCache = new Map<string, string>();
 let detectedProjectRoot: string | null = null;
@@ -31,9 +33,11 @@ function indexSourceMapJson(mapJson: any, scriptUrl: string) {
   if (!mapJson || !Array.isArray(mapJson.sources)) return;
 
   const sources: string[] = mapJson.sources;
+  const contents: string[] = mapJson.sourcesContent || [];
   const sourceRoot: string = mapJson.sourceRoot || '';
 
-  for (const rawSource of sources) {
+  for (let i = 0; i < sources.length; i++) {
+    const rawSource = sources[i];
     if (!rawSource || typeof rawSource !== 'string') continue;
     // Skip internal bundler virtual modules (e.g. webpack/bootstrap, vite/client)
     if (rawSource.startsWith('vite/') || rawSource.includes('node_modules')) continue;
@@ -48,6 +52,12 @@ function indexSourceMapJson(mapJson: any, scriptUrl: string) {
         const dir = u.pathname.substring(0, u.pathname.lastIndexOf('/'));
         cleanPath = normalizeSourcePath(`${dir}/${cleanPath}`);
       } catch {}
+    }
+
+    // Keep original source text so we can locate exact line numbers later
+    const content = contents[i];
+    if (typeof content === 'string' && content && !sourceContentIndex.has(cleanPath)) {
+      sourceContentIndex.set(cleanPath, content);
     }
 
     // Extract common workspace root candidate if path is absolute
@@ -311,4 +321,43 @@ export function getAllIndexedComponents(): Record<string, string> {
     res[k] = v;
   });
   return res;
+}
+
+/**
+ * Finds the line number of a JSX element inside the original source file,
+ * using the element's visible text (from sourcemap sourcesContent).
+ * Returns null when the file text or text anchor is unavailable.
+ */
+export function findLineInSource(
+  filePath: string,
+  text?: string
+): number | null {
+  // Re-scan if empty
+  if (sourceContentIndex.size === 0) {
+    scanPageResources();
+  }
+
+  const content =
+    sourceContentIndex.get(normalizeSourcePath(filePath)) ||
+    // Fall back to matching by basename (sourcemap paths can differ in prefix)
+    [...sourceContentIndex.entries()].find(
+      ([k]) => k.split(/[\\/]/).pop() === filePath.split(/[\\/]/).pop()
+    )?.[1];
+  if (!content) return null;
+
+  if (!text || !text.trim()) return null;
+  const needle = text.trim();
+  const lines = content.split('\n');
+
+  // Prefer JSX text context first, then exact match, then truncated match for longer strings
+  for (const matcher of [
+    (l: string) => l.includes(`>${needle}`),
+    (l: string) => needle.length >= 4 && l.includes(needle),
+    (l: string) => needle.length > 4 && l.includes(needle.substring(0, needle.length - 2)),
+  ]) {
+    for (let i = 0; i < lines.length; i++) {
+      if (matcher(lines[i])) return i + 1;
+    }
+  }
+  return null;
 }

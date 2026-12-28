@@ -26,7 +26,7 @@
   "homepage": "https://github.com/mdsohail99/Vite-Lens#readme",
   "type": "module",
   "engines": {
-    "node": ">=18"
+    "node": ">=20.19.0"
   },
   "main": "./dist/plugin.cjs",
   "module": "./dist/plugin.js",

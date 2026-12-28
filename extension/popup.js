@@ -74,13 +74,20 @@ chrome.storage.local.get(
   async (res) => {
     updateUI(res.allWebsitesEnabled, res.localhostEnabled);
     applyTheme(res.theme || 'system');
-    // Reconcile: if all-websites was left on and permission is still
-    // granted, make sure the dynamic content script is registered.
+    // Reconcile: if all-websites was left on, keep dynamic script registered
+    // when permission is granted, or reset UI/storage if user revoked it.
     if (res.allWebsitesEnabled) {
       const granted = await chrome.permissions.contains({
         origins: ['<all_urls>'],
       });
-      if (granted) await registerAllSitesScript();
+      if (granted) {
+        await registerAllSitesScript();
+      } else {
+        await unregisterAllSitesScript();
+        chrome.storage.local.set({ allWebsitesEnabled: false }, () => {
+          updateUI(false, res.localhostEnabled);
+        });
+      }
     }
   }
 );

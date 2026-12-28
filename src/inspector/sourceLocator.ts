@@ -657,7 +657,9 @@ export function openInEditor(
       `/__vite_lens__/open-in-editor?file=${encodeURIComponent(file)}&line=${line}&col=${col}&component=${encodeURIComponent(component)}&ide=${preferredIDE}`
     )
       .then((r) => {
-        if (!r.ok) triggerProtocol(directProtocolUrl);
+        // Only fall back when the Vite plugin endpoint is absent (404),
+        // never when it explicitly rejected the request (e.g. 403).
+        if (r.status === 404) triggerProtocol(directProtocolUrl);
       })
       .catch(() => triggerProtocol(directProtocolUrl));
 

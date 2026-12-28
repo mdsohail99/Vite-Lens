@@ -38,7 +38,7 @@ test('complex page: every source tag labelled with exact file:line:col', () => {
       const atCol = (lines[t.line - 1] ?? '').slice(t.col - 1);
       assert.ok(atCol.startsWith('<' + t.tag),
         `${rel} ${t.tag} label ${t.line}:${t.col} does not point at the tag (found ${JSON.stringify(atCol.slice(0, 30))})`);
-      assert.equal(t.file, file);
+      assert.equal(t.file, file.replace(/\\/g, '/'));
     }
   }
   assert.equal(totalTagged, totalExpected);
